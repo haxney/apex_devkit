@@ -10,6 +10,11 @@
 
 #include "adc.h"
 #include "dev_state.h"
+
+/* DEVICE_INFO mass at boot. Override with --copt=-DAPP_MASS_GRAMS=<g>. */
+#ifndef APP_MASS_GRAMS
+#define APP_MASS_GRAMS 250u
+#endif
 #include "gpio.h"
 #include "main.h"
 #include "usart.h"
@@ -452,7 +457,7 @@ void apex_dev_app_init(void)
   dcfg.interface_flags = APEX_INTERFACE_FLAG_GPIO;
   /* §3.2.1: DEVICE_INFO now declares a real payload mass (never 0). Class
    * version defaults to 1..1 (leaving class_version_min/max at 0). */
-  dcfg.mass_grams = 250u;
+  dcfg.mass_grams = APP_MASS_GRAMS; /* the REPL's `mass` changes it until reset */
   /* §3.2.10: optional physical declaration answered on PHYS_REQUEST. A
    * representative solid ~60x40x30 mm, 250 g payload: moments about the dovetail
    * datum in g.cm2, CG 20 mm up the +Z axis, products of inertia ~0 (symmetric).

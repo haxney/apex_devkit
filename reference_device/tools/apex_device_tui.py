@@ -60,6 +60,8 @@ MENU: List[MenuItem] = [
     MenuItem("trigger (button)", cmd="trig", hint="fire the HARDWARE_INPUT source, like pressing B1"),
     MenuItem("disarm", cmd="disarm", hint="device-initiated SET_DISABLE"),
     MenuItem("fault <hex>", prompt="fault"),
+    MenuItem("mass <g> [live]", prompt="mass",
+             hint="DEVICE_INFO mass, applied now: re-enumerates a live session; `<g> live` = PHYS_INFO update"),
     MenuItem("LIFECYCLE", group=True),
     MenuItem("rearm (fresh state)", cmd="rearm",
              hint="same profile, fresh activation state (clears EXHAUSTED / FAULT / latched preconditions)"),
@@ -104,6 +106,8 @@ HELP_LINES = [
     "src: timer (Valid ms after Running) | gpio (Pin 3/4 held ms)",
     "     | manual (you `pass` / `fail` it).  start: auto | host.",
     "The profile lives in RAM: `reboot` returns to the default.",
+    "Mass (LOCAL DRIVE > mass) is NOT staged:",
+    "it applies at once and re-enumerates if a host holds a session.",
 ]
 
 
@@ -197,7 +201,22 @@ class DeviceApp(App):
                 return None, "hex flags"
             return (f"fault {v:x}", None) if 0 < v <= 0xFFFF else (None, "0001..ffff")
 
+        def mass(s: str) -> Tuple[Optional[str], Optional[str]]:
+            words = s.lower().split()
+            if not words:
+                return None, "grams"
+            v = words[0][:-1] if words[0].endswith("g") else words[0]
+            live = words[1:] == ["live"]
+            if not v.isdigit() or (len(words) > 1 and not live):
+                return None, "<grams> [live]"
+            g = int(v)
+            if not 1 <= g <= 65535:
+                return None, "1..65535 g"
+            return f"mass {g}" + (" live" if live else ""), None
+
         specs = {
+            "mass": ("mass grams [live]  (applied now, not staged)",
+                     str(self.model.ds.mass) if self.model.ds.mass is not None else "250", mass),
             "add": ("pre add <label> key=value ..", NEW_PRECOND, add),
             "act": ("activations (1-254 | inf)", staged.settings.get("act", "3"), act),
             "exec": ("EXECUTING time ms (0-60000)", staged.settings.get("exec", "1000"), ms("exec")),
@@ -382,7 +401,9 @@ class DeviceApp(App):
         host = "host: no HOST_STATE yet" if s.flight is None else (
             f"host: {name(FLIGHT, s.flight)}" + (f"  warn {bits(codec.WARN_BITS, s.warn)}" if s.warn else ""))
         mv = "-" if m.mv is None else f"{m.mv} mV"
-        self.put(y, rx + 1, f"pins Pin3={s.pin3} Pin4={s.pin4}   motor-current {mv}   {host}", 0, width - 2)
+        mass = "-" if s.mass is None else f"{s.mass} g"
+        self.put(y, rx + 1, f"pins Pin3={s.pin3} Pin4={s.pin4}   motor-current {mv}   mass {mass}   {host}",
+                 0, width - 2)
         y += 1
 
         age = (time.monotonic() - m.last_frame_t) if m.last_frame_t else None

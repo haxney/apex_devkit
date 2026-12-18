@@ -99,6 +99,7 @@ disarm                        device-initiated SET_DISABLE
 fault [hex]                   latch fault flags (default 10 = INTERNAL_ERROR)
 rearm                         fresh activation state, same profile (re-enumerates)
 reenum                        announce RESET_REQUEST; state survives
+mass [<g> [live]]             show / set the DEVICE_INFO mass (1..65535 g)
 uart swap <on|off>            swap the APEX UART TX/RX pins (straight-through cable)
 txmute <on|off>               test hook: stop transmitting on the APEX UART
 ackdrop <n>                   test hook: drop the next n activation ACKs
@@ -191,6 +192,7 @@ rest:
 | --- | --- |
 | `rearm` | Fresh activation state with the same profile: the software equivalent of a power cycle. Use it after EXHAUSTED or FAULT. Pressing **B1** while EXHAUSTED or FAULT does the same |
 | `reenum` | Announces RESET_REQUEST and re-discovers; state survives |
+| `mass [<g> [live]]` | Shows or sets the payload mass declared in DEVICE_INFO. Applied at once, not staged: a payload with a live session re-enumerates so the host reads a fresh DEVICE_INFO; `<g> live` instead sends an in-flight PHYS_INFO update (CONNECTED only). Lasts until reset; the boot value is 250 g (`--copt=-DAPP_MASS_GRAMS=<g>`). `#DS` carries it as `mass=`, and both `apex_device_tui` (LOCAL DRIVE > mass) and `apex_payload_tui` (`m`) can set it |
 | `reboot` | MCU reset: default profile, `uart swap` off |
 
 ## Running the conformance walk against it

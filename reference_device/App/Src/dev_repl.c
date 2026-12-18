@@ -166,6 +166,7 @@ void dev_mon_tx_frame(const uint8_t* bytes, size_t n)
 typedef struct {
   uint8_t link, id, state, rem, trig, n, pin3, pin4, dirty, hs_seen, flight, warn, mute;
   uint16_t fault;
+  uint16_t mass; /* grams, as DEVICE_INFO / PHYS_INFO declare it */
   uint8_t pre[DEV_MAX_PRECOND];
 } mon_state_t;
 
@@ -191,6 +192,7 @@ static void mon_snapshot(mon_state_t* s)
   s->flight = g_host_flight;
   s->warn = g_host_warn;
   s->mute = g_tx_mute ? 1u : 0u;
+  s->mass = g_dev.phys.mass_grams;
 }
 
 /* One `#DS` line, unbracketed. `pre` is one digit per precondition ("-" if
@@ -204,7 +206,7 @@ static void mon_emit_state(const mon_state_t* s)
       s->link, s->id, s->state, s->rem, s->fault, s->trig, s->n ? pre : "-", s->pin3, s->pin4);
   if (s->hs_seen) vcp("flight=%u warn=%02x ", s->flight, s->warn);
   else vcp("flight=- warn=00 ");
-  vcp("dirty=%u mute=%u\r\n", s->dirty, s->mute);
+  vcp("dirty=%u mute=%u mass=%u\r\n", s->dirty, s->mute, s->mass);
 }
 
 static void mon_emit_hello(void)
@@ -341,6 +343,8 @@ static void print_help(void)
   vcp_puts("  uart swap <on|off>            swap the APEX UART TX/RX pins (straight-through cable)\r\n");
   vcp_puts("  txmute <on|off>               test hook: stop transmitting on the APEX UART\r\n"
       "  ackdrop <n>                   test hook: drop the next n activation ACKs\r\n");
+  vcp_puts("  mass [<g> [live]]             show / set the DEVICE_INFO mass (1..65535 g);\r\n"
+      "                                re-enumerates a live session; `live` = PHYS_INFO\r\n");
   vcp_puts("  reboot                        MCU reset (back to the default profile)\r\n"
       "  diag [on|off]                 link counters: one-shot, or a 1 Hz print\r\n");
   vcp_puts("  mon <on|off|status>           machine-readable records for the PC dashboard\r\n");
@@ -370,6 +374,7 @@ static void print_status(void)
   for (uint8_t i = 0; i < g_active.n; i++)
     vcp("  p%u %-4s %s\r\n", i, g_active.pre[i].label,
         precond_name(g_act.precondition_states[i]));
+  vcp("mass: %u g (DEVICE_INFO / PHYS_INFO)\r\n", g_dev.phys.mass_grams);
   vcp("pins: pin3=%u pin4=%u  motor-current=%u mV (adc %s)\r\n",
       dev_app_pin_level(APEX_ACTIVATION_GPIO_PIN3) ? 1u : 0u,
       dev_app_pin_level(APEX_ACTIVATION_GPIO_PIN4) ? 1u : 0u, g_adc_mv,
@@ -512,6 +517,65 @@ static void cmd_set(int argc, char* argv[])
   print_profiles();
 }
 
+/* `mass [<g> [live]]`: the payload mass declared in DEVICE_INFO (§3.2.1).
+ * Plain form: store it (DEVICE_INFO is built from g_dev.phys on every send)
+ * and, if a host holds a session, re-enumerate so it reads a fresh
+ * DEVICE_INFO. `live`: CONNECTED only, an in-flight PHYS_INFO update (§3.2.10)
+ * with no re-enumeration. Not saved: `reboot` restores APP_MASS_GRAMS. */
+static void cmd_mass(int argc, char* argv[])
+{
+  if (argc == 1)
+  {
+    vcp("mass=%u g\r\n", g_dev.phys.mass_grams);
+    return;
+  }
+  uint32_t g = 0;
+  bool live = (argc == 3 && strcmp(argv[2], "live") == 0);
+  if (argc > 3 || (argc == 3 && !live) || !parse_u32(argv[1], &g))
+  {
+    vcp("?? usage: mass [<grams> [live]]\r\n");
+    return;
+  }
+  if (g == 0u || g > 65535u)
+  {
+    vcp("?? mass must be 1..65535 g (0 is not allowed: it means \"no mass\")\r\n");
+    return;
+  }
+  apex_device_link_state_t link = apex_device_link_state(&g_dev);
+  if (live)
+  {
+    if (link != APEX_DEVICE_STATE_CONNECTED)
+    {
+      vcp("?? `mass <g> live` needs a CONNECTED link; use `mass <g>`\r\n");
+      return;
+    }
+    apex_phys_t p = g_dev.phys;
+    p.mass_grams = (uint16_t)g;
+    apex_status_t st = apex_device_send_phys_update(&g_dev, &p);
+    if (st != APEX_OK)
+    {
+      vcp("?? PHYS_INFO update refused (status %d: at most 2/s, one awaiting PHYS_ACK)\r\n",
+          (int)st);
+      return;
+    }
+    g_dev.cfg.mass_grams = (uint16_t)g;
+    vcp("mass=%u g: PHYS_INFO update sent\r\n", (unsigned)g);
+    return;
+  }
+  g_dev.cfg.mass_grams = (uint16_t)g;
+  g_dev.phys.mass_grams = (uint16_t)g;
+  if (link == APEX_DEVICE_STATE_PROVISIONAL || link == APEX_DEVICE_STATE_CONNECTED)
+  {
+    bool ok = apex_device_request_reenumeration(&g_dev) == APEX_OK;
+    vcp("mass=%u g: %s\r\n", (unsigned)g,
+        ok ? "re-enumerating so the host reads a fresh DEVICE_INFO" : "?? re-enumeration refused");
+  }
+  else
+  {
+    vcp("mass=%u g: the next DEVICE_INFO carries it\r\n", (unsigned)g);
+  }
+}
+
 static void cmd_precond_drive(int argc, char* argv[])
 {
   uint8_t i;
@@ -601,6 +665,7 @@ static void dispatch_line(char* line)
     dev_app_rebuild();
     vcp("rearmed: fresh activation state; re-enumerating\r\n");
   }
+  else if (strcmp(c, "mass") == 0) cmd_mass(argc, argv);
   else if (strcmp(c, "reenum") == 0)
   {
     if (apex_device_request_reenumeration(&g_dev) == APEX_OK) vcp("ok\r\n");

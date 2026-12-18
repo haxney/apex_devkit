@@ -55,6 +55,7 @@ class DevStatus:
     warn: int = 0
     dirty: bool = False
     mute: bool = False              # `txmute on` test hook (absent on older firmware)
+    mass: Optional[int] = None      # DEVICE_INFO mass, g (absent on older firmware)
     updated: float = 0.0
 
 
@@ -187,6 +188,8 @@ class DeviceModel(Model):
             s.warn = int(d.get("warn", "0"), 16)
             s.dirty = d.get("dirty") == "1"
             s.mute = d.get("mute") == "1"
+            if "mass" in d:
+                s.mass = int(d["mass"])
         except ValueError:
             return
         s.seen = True

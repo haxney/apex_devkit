@@ -15,8 +15,12 @@ board) without hardware: splits them on 0x00 and says which frames are valid APE
 `--swap` sends `uart swap on` on every (re)connect, for a straight-through UART
 cable. Leave it off with a crossover cable: the swap then breaks the link.
 
+`m` edits the mass the payload declares in DEVICE_INFO (needs firmware with the
+`mass` console command, e.g. //reference_device:reference_device_h533). The
+header shows the mass from the latest #DS record or transmitted DEVICE_INFO.
+
 Keys: p pause  PgUp/PgDn scroll  b hide beacons/heartbeats  e hide events
-      x view (decoded / +wire bytes / +fields)  c clear  : raw command  ? help  q quit
+      x view (decoded / +wire bytes / +fields)  c clear  m mass  : raw command  ? help  q quit
 """
 
 from __future__ import annotations
@@ -77,6 +81,7 @@ class PayloadState:
     flight: Optional[int] = None
     warn: int = 0
     mv: Optional[int] = None
+    mass: Optional[int] = None   # grams, from #DS mass= or a TX DEVICE_INFO / PHYS_INFO
     mon_on: bool = False
     board: str = "-"
 
@@ -146,6 +151,12 @@ class Decoder:
         else:
             self.last_tx = mono
         self.msg_counts[(direction, summary.split(" ", 1)[0])] += 1
+        if direction == "tx" and f.ok and f.tt == 1 and f.pv != codec.PV_BEACON and f.payload:
+            m = f.payload[0]
+            if m == 1 and len(f.payload) >= 7:      # DEVICE_INFO: mass u16 LE at 5
+                self.st.mass = f.payload[5] | (f.payload[6] << 8)
+            elif m == 10 and len(f.payload) >= 3:   # PHYS_INFO: mass u16 LE at 1
+                self.st.mass = f.payload[1] | (f.payload[2] << 8)
         if f.ok and f.tt == 1 and f.payload and f.payload[0] == 5 and len(f.payload) > 1:
             self.st.flight = f.payload[1]
             self.st.warn = f.payload[2] if len(f.payload) > 2 else 0
@@ -182,6 +193,9 @@ class Decoder:
         w = num("warn", 16)
         if w is not None:
             st.warn = w
+        mass = num("mass")
+        if mass is not None:
+            st.mass = mass
 
     def _on_event(self, text: str) -> None:
         # '[apex_dev] link -> CONNECTED id=2' arrives even without #DS records.
@@ -202,6 +216,27 @@ class Decoder:
 
 
 VIEWS = ("decoded", "wire", "fields")
+
+MASS_MAX = 65535
+
+
+def mass_command(text: str) -> Tuple[Optional[str], str]:
+    """Turn what was typed at the mass prompt into a console command.
+
+    '500', '500g', '500 live' -> ('mass 500[ live]', note); anything else -> (None, error).
+    """
+    parts = text.strip().lower().split()
+    if not parts:
+        return None, "mass unchanged"
+    v = parts[0][:-1] if parts[0].endswith("g") else parts[0]
+    if not v.isdigit() or not 1 <= int(v) <= MASS_MAX:
+        return None, f"mass must be 1..{MASS_MAX} g (0 is not allowed)"
+    live = parts[1:] == ["live"]
+    if len(parts) > 1 and not live:
+        return None, "usage: <grams> [live]"
+    cmd = f"mass {int(v)}" + (" live" if live else "")
+    how = "PHYS_INFO update" if live else "re-announce via DEVICE_INFO"
+    return cmd, f"mass -> {int(v)} g ({how})"
 
 
 def format_entry(e: Entry, view: int = 0) -> List[str]:
@@ -352,6 +387,7 @@ class App:
         self.hide_events = False
         self.view = args.view
         self.prompt: Optional[str] = None
+        self.prompt_kind = "cmd"      # 'cmd' (raw console) | 'mass'
         self.show_help = False
         self.msg = ""
         self.msg_until = 0.0
@@ -443,6 +479,9 @@ class App:
             if ch in (curses.KEY_ENTER, 10, 13):
                 cmd = self.prompt.strip()
                 self.prompt = None
+                if self.prompt_kind == "mass":
+                    cmd, note = mass_command(cmd)
+                    self.flash(note)
                 if cmd:
                     if self.link.passive:
                         self.flash("replay: commands are not sent")
@@ -476,7 +515,9 @@ class App:
             self.dec.msg_counts.clear()
             self.scroll = 0
         elif ch == ord(":"):
-            self.prompt = ""
+            self.prompt, self.prompt_kind = "", "cmd"
+        elif ch == ord("m"):
+            self.prompt, self.prompt_kind = "", "mass"
         elif ch == ord("?"):
             self.show_help = True
         elif ch in (curses.KEY_PPAGE, curses.KEY_UP):
@@ -522,6 +563,7 @@ class App:
         self.put(y, x, "state "); self.put(y, x + 6, f"{act:<11}", aa); x += 18
         rem = "-" if st.remaining is None else ("inf" if st.remaining == 255 else str(st.remaining))
         self.put(y, x, f"rem {rem:<4}"); x += 9
+        self.put(y, x, f"mass {st.mass} g" if st.mass is not None else "mass -"); x += 13
         if st.fault:
             self.put(y, x, f"fault {bits(codec.FAULT_BITS, st.fault)}", self.attr(C_ERR, curses.A_BOLD))
 
@@ -582,12 +624,17 @@ class App:
 
     def _draw_bottom(self, h: int, w: int) -> None:
         if self.prompt is not None:
-            self.put(h - 1, 0, f" command> {self.prompt}_".ljust(w), self.attr(C_TITLE, curses.A_BOLD))
+            if self.prompt_kind == "mass":
+                cur = f"now {self.dec.st.mass} g; " if self.dec.st.mass is not None else ""
+                label = f" mass in grams ({cur}add 'live' for a PHYS_INFO update, Esc cancels)> "
+            else:
+                label = " command> "
+            self.put(h - 1, 0, f"{label}{self.prompt}_".ljust(w), self.attr(C_TITLE, curses.A_BOLD))
             return
         if self.msg and time.monotonic() < self.msg_until:
             self.put(h - 1, 0, f" {self.msg}".ljust(w), self.attr(C_TITLE, curses.A_BOLD))
             return
-        keys = " q quit  p pause  PgUp/PgDn scroll  b quiet  e events  x view  c clear  : command  ? help"
+        keys = " q quit  p pause  PgUp/PgDn scroll  b quiet  e events  x view  c clear  m mass  : command  ? help"
         self.put(h - 1, 0, keys.ljust(w), self.attr(C_TITLE))
 
     def _draw_help(self, h: int, w: int) -> None:
@@ -599,6 +646,9 @@ class App:
             "x         cycle view: decoded / + exact wire bytes (with the 0x00",
             "          delimiter) / + field breakdown (COBS, header, payload, CRC)",
             "c         clear the feed and counters",
+            "m         set the mass declared in DEVICE_INFO (grams); the payload",
+            "          re-enumerates so the host reads it. '<g> live' sends an",
+            "          in-flight PHYS_INFO instead (CONNECTED only)",
             ":         send a raw command to the payload console",
             "          e.g. status, diag, uart swap on, reboot, trig",
             "q         quit (sends `mon off`)",

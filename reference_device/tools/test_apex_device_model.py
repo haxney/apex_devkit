@@ -32,6 +32,15 @@ class Records(unittest.TestCase):
         self.assertEqual(s.pre, [2, 2, 1])
         self.assertEqual((s.pin3, s.pin4, s.flight, s.warn, s.dirty), (1, 0, 3, 1, True))
 
+    def test_ds_mass(self):
+        m = dm.DeviceModel()
+        feed(m, ["#DS link=0 id=1 state=1 rem=3 fault=0000 trig=255 pre=000 pin3=0 pin4=0 "
+                 "flight=- warn=00 dirty=0 mute=0"])
+        self.assertIsNone(m.ds.mass)  # older firmware: no mass= field
+        feed(m, ["#DS link=0 id=1 state=1 rem=3 fault=0000 trig=255 pre=000 pin3=0 pin4=0 "
+                 "flight=- warn=00 dirty=0 mute=0 mass=500"])
+        self.assertEqual(m.ds.mass, 500)
+
     def test_ds_no_preconditions_no_host_state(self):
         m = dm.DeviceModel()
         feed(m, ["#DS link=0 id=1 state=1 rem=255 fault=0000 trig=255 pre=- pin3=0 pin4=0 flight=- warn=00 dirty=0"])

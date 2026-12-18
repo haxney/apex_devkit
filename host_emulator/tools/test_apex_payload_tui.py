@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import apex_codec as c  # noqa: E402
 import apex_wire as w  # noqa: E402
-from apex_payload_tui import Decoder, PayloadLink, format_entry  # noqa: E402
+from apex_payload_tui import Decoder, PayloadLink, format_entry, mass_command  # noqa: E402
 
 try:
     import serial  # noqa: F401
@@ -99,6 +99,34 @@ class DecoderTests(unittest.TestCase):
         self.assertEqual(e.kind, "sys")
         self.assertTrue(self.d.st.mon_on)
         self.assertEqual(self.d.st.board, "H533")
+
+    def test_mass_from_ds_record(self):
+        self.assertIsNone(self.d.st.mass)
+        self.feed("#DS link=0 id=1 state=1 rem=3 fault=0000 trig=255 pre=000 pin3=0 pin4=0 mass=500")
+        self.assertEqual(self.d.st.mass, 500)
+
+    def test_mass_from_tx_device_info(self):
+        # Captured DEVICE_INFO: class=ACTIVATION ifaces=GPIO cv=1..1 mass=250 g.
+        self.feed("#TX 0b010101070102020101fa031485")
+        self.assertEqual(self.d.st.mass, 250)
+        # A DEVICE_INFO the payload *received* (impossible, but) must not count.
+        self.feed(rec("RX", 1, 1, 1, bytes([1, 2, 2, 1, 1]) + (999).to_bytes(2, "little")))
+        self.assertEqual(self.d.st.mass, 250)
+
+    def test_mass_from_tx_phys_info(self):
+        phys = bytes([10]) + (1234).to_bytes(2, "little") + bytes(30)
+        self.feed(rec("TX", 1, 1, 7, phys))
+        self.assertEqual(self.d.st.mass, 1234)
+
+    def test_mass_command_parsing(self):
+        self.assertEqual(mass_command("500")[0], "mass 500")
+        self.assertEqual(mass_command(" 500g ")[0], "mass 500")
+        self.assertEqual(mass_command("65535 live")[0], "mass 65535 live")
+        for bad in ("0", "65536", "-5", "abc", "500 now", "1.5"):
+            self.assertIsNone(mass_command(bad)[0], bad)
+        cmd, note = mass_command("")
+        self.assertIsNone(cmd)
+        self.assertIn("unchanged", note)
 
     def test_format_entry_views(self):
         e = self.feed(TX_BEACON)
