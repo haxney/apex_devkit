@@ -14,6 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import apex_codec as c  # noqa: E402
 from serial_link import normalise, classify  # noqa: E402
+from apex_model import FeedEntry, is_keepalive  # noqa: E402
 
 
 def hs(flight, warn=0):
@@ -76,6 +77,26 @@ class CrcCobsTests(unittest.TestCase):
         enc = c.build_frame(1, 2, 2, b"")
         self.assertGreaterEqual(enc[0], 4)
         self.assertEqual(enc[1:4], bytes([1, 2, 2]))
+
+
+class KeepaliveFilterTests(unittest.TestCase):
+    """The dashboards' `b` filter: heartbeats, HOST_STATE and beacons, either direction."""
+
+    def entry(self, kind, pv, tt, dev, payload):
+        return FeedEntry(0.0, kind, "", dev, "", c.build_frame(pv, tt, dev, payload).hex())
+
+    def test_hidden_both_directions(self):
+        for kind in ("rx", "tx"):
+            self.assertTrue(is_keepalive(self.entry(kind, 1, 1, 5, b"")))              # heartbeat
+            self.assertTrue(is_keepalive(self.entry(kind, 1, 1, 0xFF, bytes([5, 3, 0]))))  # HOST_STATE
+            self.assertTrue(is_keepalive(self.entry(kind, 0xFF, 1, 0xFF, bytes([12, 1, 0, 1, 0]))))
+
+    def test_real_traffic_kept(self):
+        self.assertFalse(is_keepalive(self.entry("tx", 1, 1, 1, bytes([1, 2, 2, 1, 1, 0xFA, 0]))))  # DEVICE_INFO
+        self.assertFalse(is_keepalive(self.entry("rx", 1, 2, 5, bytes([5, 0x20, 2]))))  # ACT command
+        self.assertFalse(is_keepalive(FeedEntry(0.0, "event", "[host] device 5 -> CONNECTED")))
+        bad = FeedEntry(0.0, "rx", "", hexstr="0401010b03be18")  # heartbeat with a bad CRC
+        self.assertFalse(is_keepalive(bad))
 
 
 class FrameTests(unittest.TestCase):

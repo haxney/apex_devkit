@@ -29,7 +29,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import apex_codec as codec  # noqa: E402
 from apex_codec import ACT_STATE, FLIGHT, PRECOND, bits, name  # noqa: E402
-from apex_model import FeedEntry, Model, drain  # noqa: E402
+from apex_model import FeedEntry, Model, drain, is_keepalive  # noqa: E402
 from apex_walk import WalkError  # noqa: E402
 from apex_walk_runner import WalkRunner, default_walks_dir, format_report, list_profiles, resolve_walk_path  # noqa: E402
 from serial_link import ReplayLink, add_link_args, open_link, resolve_relative_paths  # noqa: E402
@@ -102,6 +102,8 @@ MENU: List[MenuItem] = [
     MenuItem("feed: decoded + hex", action="view:hex"),
     MenuItem("feed: raw byte stream", action="view:raw"),
     MenuItem("host TX frames", action="toggle_tx"),
+    MenuItem("heartbeats + beacons", action="toggle_keepalive",
+             hint="b: hide / show heartbeats, HOST_STATE and VERSION_BEACONs, both directions"),
     MenuItem("pause feed", action="toggle_pause"),
     MenuItem("clear feed", action="clear"),
 ]
@@ -116,6 +118,7 @@ HELP_LINES = [
     "Tab / Left / Right   switch focus menu <-> feed",
     ":            type a raw REPL command",
     "h            hide / show host->device (TX) frames",
+    "b            hide / show heartbeats, HOST_STATE and beacons (both directions)",
     "a            abort the running conformance walk",
     "s            save a conformance-walk report (verdict + counts + full log)",
     "Esc / Left   leave a submenu (e.g. the conformance-walk list)",
@@ -167,6 +170,7 @@ class App:
         self.feed: Deque[FeedEntry] = deque(maxlen=FEED_MAX)
         self.pending_while_paused: List[FeedEntry] = []
         self.show_tx = True
+        self.hide_keepalive = bool(getattr(args, "quiet", False))  # `b`: beacons / heartbeats / HOST_STATE
         self.views = ("decoded", "hex", "raw")
         self.view = "raw" if args.raw else "decoded"
         self.paused = False
@@ -401,6 +405,8 @@ class App:
             self.flash("rescanned " + ", ".join(self.walk_dirs))
         elif action == "toggle_tx":
             self._toggle_tx()
+        elif action == "toggle_keepalive":
+            self._toggle_keepalive()
         elif action == "toggle_pause":
             self._toggle_pause()
         elif action == "clear":
@@ -464,6 +470,10 @@ class App:
         self.show_tx = not self.show_tx
         self.flash("host TX " + ("shown" if self.show_tx else "hidden"))
 
+    def _toggle_keepalive(self) -> None:
+        self.hide_keepalive = not self.hide_keepalive
+        self.flash("heartbeats/HOST_STATE/beacons " + ("hidden" if self.hide_keepalive else "shown"))
+
     def _toggle_pause(self) -> None:
         self.paused = not self.paused
         if not self.paused:
@@ -483,6 +493,8 @@ class App:
             return ("(*) " if self.view == item.action[5:] else "( ) ") + item.label
         if item.action == "toggle_tx":
             return ("[x] " if self.show_tx else "[ ] ") + item.label
+        if item.action == "toggle_keepalive":
+            return ("[ ] " if self.hide_keepalive else "[x] ") + item.label
         if item.action == "toggle_pause":
             return ("[x] " if self.paused else "[ ] ") + item.label
         return item.label
@@ -507,6 +519,8 @@ class App:
             self._open_prompt("raw")
         elif ch == ord("h"):
             self._toggle_tx()
+        elif ch == ord("b"):
+            self._toggle_keepalive()
         elif ch == ord("x"):
             self._set_view(self.views[(self.views.index(self.view) + 1) % len(self.views)])
         elif ch == ord("p"):
@@ -638,6 +652,8 @@ class App:
             self.TITLE, self.link.port_name, f"board={m.host.board}", f"mon:{mon}",
             "tx:" + ("shown" if self.show_tx else "hidden"), f"view:{self.view}",
         ]
+        if self.hide_keepalive:
+            parts.append("quiet")
         if self.paused:
             parts.append("[PAUSED]")
         if self.walk.running:
@@ -848,7 +864,8 @@ class App:
         h, w, rx, feed_h = self._geom()
         top = 1 + self.state_h + 1
         width = w - rx - 1
-        entries = [e for e in self.feed if self.show_tx or e.kind != "tx"]
+        entries = [e for e in self.feed if (self.show_tx or e.kind != "tx")
+                   and not (self.hide_keepalive and is_keepalive(e))]
         rows: List[Tuple[str, int]] = []
         # Build from the newest backwards until we have enough rows.
         need = feed_h + self.scroll
@@ -976,6 +993,8 @@ def main() -> int:
     ap.add_argument("--loop", action="store_true", help="loop the replay file")
     ap.add_argument("--ascii", action="store_true", help="ASCII-only glyphs")
     ap.add_argument("--raw", action="store_true", help="start the feed in raw byte-stream view")
+    ap.add_argument("--quiet", action="store_true",
+                    help="start with heartbeats, HOST_STATE and VERSION_BEACONs hidden (`b` toggles)")
     ap.add_argument("--walks-dir", action="append", default=[], metavar="DIR",
                     help="extra directory of walk profiles for the conformance-walk menu (repeatable)")
     args = ap.parse_args()

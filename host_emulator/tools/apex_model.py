@@ -150,6 +150,22 @@ class FeedEntry:
     hexstr: str = ""
 
 
+def is_keepalive(e: FeedEntry) -> bool:
+    """True for the periodic link chatter, in either direction: heartbeats
+    (empty frames), HOST_STATE (the host's 1 Hz heartbeat) and VERSION_BEACONs.
+    The dashboards' `b` key hides these."""
+    if e.kind not in ("rx", "tx") or not e.hexstr:
+        return False
+    try:
+        f = codec.parse_hex_frame(e.hexstr)
+    except Exception:
+        return False
+    if not f.ok:
+        return False
+    return (f.plen == 0 or f.pv == codec.PV_BEACON
+            or (f.tt == 1 and f.payload[:1] in (b"\x05", b"\x0c")))
+
+
 class Model:
     def __init__(self) -> None:
         self.host = HostState()
