@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import apex_codec as c  # noqa: E402
 from serial_link import normalise, classify  # noqa: E402
-from apex_model import FeedEntry, is_keepalive  # noqa: E402
+from apex_model import FeedEntry, collapse_status, is_keepalive  # noqa: E402
 
 
 def hs(flight, warn=0):
@@ -97,6 +97,38 @@ class KeepaliveFilterTests(unittest.TestCase):
         self.assertFalse(is_keepalive(FeedEntry(0.0, "event", "[host] device 5 -> CONNECTED")))
         bad = FeedEntry(0.0, "rx", "", hexstr="0401010b03be18")  # heartbeat with a bad CRC
         self.assertFalse(is_keepalive(bad))
+
+
+class StatusCollapseTests(unittest.TestCase):
+    """Quiet mode folds back-to-back identical STATUS lines into the newest one."""
+
+    def status(self, wall, text="STATUS state=READY", kind="rx", dev=5, state=3):
+        # STATUS: msg 3, state, remaining 3, last_trigger none, fault 0, no preconditions
+        payload = bytes([3, state, 3, 0xFF, 0, 0])
+        return FeedEntry(wall, kind, text, dev, "ACT", c.build_frame(1, 2, dev, payload).hex())
+
+    def test_identical_run_becomes_newest_with_count(self):
+        out = collapse_status([self.status(1.0), self.status(2.0), self.status(3.0)])
+        self.assertEqual(len(out), 1)
+        self.assertEqual((out[0][0].wall, out[0][1]), (3.0, 3))
+
+    def test_change_starts_a_new_line(self):
+        out = collapse_status([self.status(1.0), self.status(2.0),
+                               self.status(3.0, "STATUS state=ARMED", state=4), self.status(4.0)])
+        self.assertEqual([(e.wall, n) for e, n in out], [(2.0, 2), (3.0, 1), (4.0, 1)])
+
+    def test_other_traffic_breaks_the_run(self):
+        ack = FeedEntry(1.5, "rx", "ACK", 5, "ACT", c.build_frame(1, 2, 5, bytes([4, 1, 0, 3])).hex())
+        out = collapse_status([self.status(1.0), ack, self.status(2.0)])
+        self.assertEqual([n for _, n in out], [1, 1, 1])
+
+    def test_direction_and_device_kept_apart(self):
+        out = collapse_status([self.status(1.0), self.status(2.0, kind="tx"), self.status(3.0, dev=6)])
+        self.assertEqual(len(out), 3)
+
+    def test_identical_non_status_not_folded(self):
+        ev = FeedEntry(1.0, "event", "[host] device 5 -> CONNECTED")
+        self.assertEqual(len(collapse_status([ev, ev])), 2)
 
 
 class FrameTests(unittest.TestCase):

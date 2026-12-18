@@ -29,7 +29,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import apex_codec as codec  # noqa: E402
 from apex_codec import ACT_STATE, FLIGHT, PRECOND, bits, name  # noqa: E402
-from apex_model import FeedEntry, Model, drain, is_keepalive  # noqa: E402
+from apex_model import FeedEntry, Model, collapse_status, drain, is_keepalive  # noqa: E402
 from apex_walk import WalkError  # noqa: E402
 from apex_walk_runner import WalkRunner, default_walks_dir, format_report, list_profiles, resolve_walk_path  # noqa: E402
 from serial_link import ReplayLink, add_link_args, open_link, resolve_relative_paths  # noqa: E402
@@ -103,7 +103,7 @@ MENU: List[MenuItem] = [
     MenuItem("feed: raw byte stream", action="view:raw"),
     MenuItem("host TX frames", action="toggle_tx"),
     MenuItem("heartbeats + beacons", action="toggle_keepalive",
-             hint="b: hide / show heartbeats, HOST_STATE and VERSION_BEACONs, both directions"),
+             hint="b: hide heartbeats, HOST_STATE and VERSION_BEACONs (both directions); fold repeated STATUS into one line"),
     MenuItem("pause feed", action="toggle_pause"),
     MenuItem("clear feed", action="clear"),
 ]
@@ -118,7 +118,8 @@ HELP_LINES = [
     "Tab / Left / Right   switch focus menu <-> feed",
     ":            type a raw REPL command",
     "h            hide / show host->device (TX) frames",
-    "b            hide / show heartbeats, HOST_STATE and beacons (both directions)",
+    "b            quiet: hide heartbeats, HOST_STATE and beacons (both directions)",
+    "             and fold an unchanged STATUS stream into one line (xN = repeats)",
     "a            abort the running conformance walk",
     "s            save a conformance-walk report (verdict + counts + full log)",
     "Esc / Left   leave a submenu (e.g. the conformance-walk list)",
@@ -815,7 +816,7 @@ class App:
             text += f"  checks {st.checks_pass} ok / {st.checks_fail} FAIL / {st.checks_warn} warn"
         self.put(y, x, text, attr, width)
 
-    def _entry_rows(self, e: FeedEntry, width: int) -> List[Tuple[str, int]]:
+    def _entry_rows(self, e: FeedEntry, width: int, repeat: int = 1) -> List[Tuple[str, int]]:
         ts = time.strftime("%H:%M:%S", time.localtime(e.wall)) + f".{int((e.wall % 1) * 1000):03d}"
         if e.kind == "rx":
             arrow, attr = self.arrow_rx, self.attr(C_RX)
@@ -835,10 +836,11 @@ class App:
             if e.kind in ("event", "repl", "walk"):
                 return []  # not bytes on the APEX bus
             if e.hexstr:
-                return self._raw_rows(ts, arrow, attr, e.hexstr, width)
+                return self._raw_rows(ts, arrow, attr, e.hexstr, width, repeat)
         if e.kind in ("rx", "tx", "err") and e.cls:
             dev = f"dev {e.dev:02x}" if e.dev is not None else "dev --"
-            line = f"{ts}  {arrow}  {dev}  {e.cls:<4} {e.text}"
+            rep = f"x{repeat} " if repeat > 1 else ""
+            line = f"{ts}  {arrow}  {dev}  {e.cls:<4} {rep}{e.text}"
         elif e.kind == "repl":
             line = f"{ts}  {arrow}  repl> {e.text}"
         else:
@@ -849,10 +851,12 @@ class App:
             rows.append(((" " * 18 + "hex " + hx)[:width], self.attr(C_DIM)))
         return rows
 
-    def _raw_rows(self, ts: str, arrow: str, attr: int, hexstr: str, width: int) -> List[Tuple[str, int]]:
+    def _raw_rows(self, ts: str, arrow: str, attr: int, hexstr: str, width: int,
+                  repeat: int = 1) -> List[Tuple[str, int]]:
         """One frame as its wire bytes (the #RX/#TX body plus the 0x00 delimiter), wrapped."""
         octets = [hexstr[i:i + 2] for i in range(0, len(hexstr), 2)] + ["00"]
-        prefix = f"{ts}  {arrow}  {len(octets):3d}B  "
+        rep = f"x{repeat} " if repeat > 1 else ""
+        prefix = f"{ts}  {arrow}  {len(octets):3d}B  {rep}"
         per_row = max(1, (width - len(prefix) + 1) // 3)
         rows = []
         for i in range(0, len(octets), per_row):
@@ -866,11 +870,14 @@ class App:
         width = w - rx - 1
         entries = [e for e in self.feed if (self.show_tx or e.kind != "tx")
                    and not (self.hide_keepalive and is_keepalive(e))]
+        # Quiet mode also folds an unchanged STATUS stream into one line that
+        # updates in place (newest time, "xN" repeat count).
+        counted = collapse_status(entries) if self.hide_keepalive else [(e, 1) for e in entries]
         rows: List[Tuple[str, int]] = []
         # Build from the newest backwards until we have enough rows.
         need = feed_h + self.scroll
-        for e in reversed(entries):
-            r = self._entry_rows(e, width)
+        for e, n in reversed(counted):
+            r = self._entry_rows(e, width, n)
             rows[:0] = r
             if len(rows) >= need + 2:
                 break
@@ -994,7 +1001,7 @@ def main() -> int:
     ap.add_argument("--ascii", action="store_true", help="ASCII-only glyphs")
     ap.add_argument("--raw", action="store_true", help="start the feed in raw byte-stream view")
     ap.add_argument("--quiet", action="store_true",
-                    help="start with heartbeats, HOST_STATE and VERSION_BEACONs hidden (`b` toggles)")
+                    help="start quiet: heartbeats, HOST_STATE and VERSION_BEACONs hidden, repeated STATUS folded (`b` toggles)")
     ap.add_argument("--walks-dir", action="append", default=[], metavar="DIR",
                     help="extra directory of walk profiles for the conformance-walk menu (repeatable)")
     args = ap.parse_args()

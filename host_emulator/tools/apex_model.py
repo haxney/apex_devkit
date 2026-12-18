@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import queue
 import threading
 import time
@@ -150,20 +151,51 @@ class FeedEntry:
     hexstr: str = ""
 
 
+@functools.lru_cache(maxsize=4096)
+def _frame_kind(hexstr: str) -> str:
+    """'keepalive', 'status' or '' for one #RX/#TX body (cached: the feed is
+    redrawn often and the same frames repeat)."""
+    try:
+        f = codec.parse_hex_frame(hexstr)
+    except Exception:
+        return ""
+    if not f.ok:
+        return ""
+    if f.plen == 0 or f.pv == codec.PV_BEACON or (f.tt == 1 and f.payload[:1] in (b"\x05", b"\x0c")):
+        return "keepalive"
+    if f.tt == 2 and f.payload[:1] == b"\x03":
+        return "status"
+    return ""
+
+
 def is_keepalive(e: FeedEntry) -> bool:
     """True for the periodic link chatter, in either direction: heartbeats
     (empty frames), HOST_STATE (the host's 1 Hz heartbeat) and VERSION_BEACONs.
     The dashboards' `b` key hides these."""
-    if e.kind not in ("rx", "tx") or not e.hexstr:
-        return False
-    try:
-        f = codec.parse_hex_frame(e.hexstr)
-    except Exception:
-        return False
-    if not f.ok:
-        return False
-    return (f.plen == 0 or f.pv == codec.PV_BEACON
-            or (f.tt == 1 and f.payload[:1] in (b"\x05", b"\x0c")))
+    return e.kind in ("rx", "tx") and bool(e.hexstr) and _frame_kind(e.hexstr) == "keepalive"
+
+
+def is_status(e: FeedEntry) -> bool:
+    """True for an activation STATUS frame (either direction)."""
+    return e.kind in ("rx", "tx") and bool(e.hexstr) and _frame_kind(e.hexstr) == "status"
+
+
+def collapse_status(entries: List[FeedEntry]) -> List[Tuple[FeedEntry, int]]:
+    """Fold each run of back-to-back STATUS entries that say the same thing
+    (same direction, device and decoded text; only the time differs) into its
+    newest entry, paired with the run length. Everything else passes through
+    with a count of 1. Quiet mode draws the feed from this, so an unchanged
+    STATUS stream is one line that updates in place."""
+    out: List[Tuple[FeedEntry, int]] = []
+    for e in entries:
+        if out and is_status(e):
+            prev, n = out[-1]
+            if (is_status(prev) and prev.kind == e.kind and prev.dev == e.dev
+                    and prev.text == e.text):
+                out[-1] = (e, n + 1)
+                continue
+        out.append((e, 1))
+    return out
 
 
 class Model:

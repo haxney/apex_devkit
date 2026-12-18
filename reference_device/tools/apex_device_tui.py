@@ -79,7 +79,7 @@ MENU: List[MenuItem] = [
     MenuItem("feed: raw byte stream", action="view:raw"),
     MenuItem("host TX frames", action="toggle_tx"),
     MenuItem("heartbeats + beacons", action="toggle_keepalive",
-             hint="b: hide / show heartbeats, HOST_STATE and VERSION_BEACONs, both directions"),
+             hint="b: hide heartbeats, HOST_STATE and VERSION_BEACONs (both directions); fold repeated STATUS into one line"),
     MenuItem("pause feed", action="toggle_pause"),
     MenuItem("clear feed", action="clear"),
 ]
@@ -91,7 +91,8 @@ HELP_LINES = [
     "Tab / Left / Right   switch focus menu <-> feed",
     ":            type a raw REPL command",
     "h            hide / show host->device frames",
-    "b            hide / show heartbeats, HOST_STATE and beacons (both directions)",
+    "b            quiet: hide heartbeats, HOST_STATE and beacons (both directions)",
+    "             and fold an unchanged STATUS stream into one line (xN = repeats)",
     "s            save the staged (or active) profile to a file",
     "Esc / Left   leave a submenu",
     "x            cycle feed view: decoded -> decoded+hex -> raw byte stream",
@@ -477,7 +478,7 @@ def main() -> int:
     ap.add_argument("--ascii", action="store_true", help="ASCII-only glyphs")
     ap.add_argument("--raw", action="store_true", help="start the feed in raw byte-stream view")
     ap.add_argument("--quiet", action="store_true",
-                    help="start with heartbeats, HOST_STATE and VERSION_BEACONs hidden (`b` toggles)")
+                    help="start quiet: heartbeats, HOST_STATE and VERSION_BEACONs hidden, repeated STATUS folded (`b` toggles)")
     args = ap.parse_args()
     args.walks_dir = []      # the shared shell's conformance-walk menu is host-only
     resolve_relative_paths(args, ("log", "log_dir", "replay", "profile"))
