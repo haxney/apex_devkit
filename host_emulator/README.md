@@ -312,6 +312,28 @@ size is 100×30. `--no-mon` skips `mon on` for firmware without monitor mode
 (the panel then relies on `status` text and `[host]` lines). `--ascii` avoids
 non-ASCII glyphs. Windows needs the `windows-curses` package.
 
+### Payload decoder (`apex_payload_tui`)
+
+A read-only protocol decoder for a **payload emulator** board (any firmware with
+the `role=device` monitor mode: `#RX`/`#TX`/`#DS` records). It puts the payload
+in `mon on` and shows the payload's link and activation state on top, then every
+frame on its APEX UART decoded to one line: `RX host->pay` is what the payload
+received, `TX pay->host` what it sent. The header turns red when nothing has
+arrived from the host for 3 s, which is the usual sign of a wiring problem.
+
+```sh
+bazel run //host_emulator/tools:apex_payload_tui -- --port /dev/cu.usbmodem3102
+bazel run //host_emulator/tools:apex_payload_tui -- --port /dev/cu.usbmodem3102 --plain --quiet   # stdout
+bazel run //host_emulator/tools:apex_payload_tui -- --replay logdump    # newest apex_payload_*.log
+```
+
+With two boards plugged in, `--port` is required (auto-detect finds both).
+`--swap` sends `uart swap on` on every (re)connect, for a straight-through UART
+cable; with a crossover cable leave it off, because the swap then breaks the
+link. Sessions log to `logdump/apex_payload_<stamp>.log`. Keys: `p` pause,
+`PgUp`/`PgDn` scroll, `b` hide beacons/heartbeats/HOST_STATE, `e` hide events,
+`x` hex rows, `c` clear, `:` raw console command, `?` help, `q` quit.
+
 ### Conformance walks
 
 The firmware's fixed `run` sequence is also available as a **scripted walk**: a

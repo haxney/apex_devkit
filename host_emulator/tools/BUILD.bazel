@@ -4,6 +4,7 @@
 #
 #   bazel run  //host_emulator/tools:apex_host_tui -- --port /dev/cu.usbmodem103
 #   bazel run  //host_emulator/tools:apex_walk -- example_conformance
+#   bazel run  //host_emulator/tools:apex_payload_tui -- --port /dev/cu.usbmodem3102
 #   bazel test //host_emulator/tools:test_apex_codec //host_emulator/tools:test_apex_walk
 
 load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
@@ -68,6 +69,14 @@ py_binary(
     ],
 )
 
+# Protocol decoder for the payload emulator's APEX UART (curses, or --plain).
+py_binary(
+    name = "apex_payload_tui",
+    srcs = ["apex_payload_tui.py"],
+    main = "apex_payload_tui.py",
+    deps = [":apex_host_tools"],
+)
+
 # Headless walk runner: exit 0 PASSED, 1 FAILED/ABORTED, 2 usage.
 py_binary(
     name = "apex_walk",
@@ -82,6 +91,16 @@ py_test(
     srcs = ["test_apex_walk.py"],
     data = [":walks"],
     deps = [":apex_walk_lib"],
+)
+
+py_test(
+    name = "test_apex_payload_tui",
+    size = "small",
+    srcs = [
+        "apex_payload_tui.py",
+        "test_apex_payload_tui.py",
+    ],
+    deps = [":apex_host_tools"],
 )
 
 py_test(
