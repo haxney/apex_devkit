@@ -192,7 +192,7 @@ rest:
 | --- | --- |
 | `rearm` | Fresh activation state with the same profile: the software equivalent of a power cycle. Use it after EXHAUSTED or FAULT. Pressing **B1** while EXHAUSTED or FAULT does the same |
 | `reenum` | Announces RESET_REQUEST and re-discovers; state survives |
-| `mass [<g> [live]]` | Shows or sets the payload mass declared in DEVICE_INFO. Applied at once, not staged: a payload with a live session re-enumerates so the host reads a fresh DEVICE_INFO; `<g> live` instead sends an in-flight PHYS_INFO update (CONNECTED only). Lasts until reset; the boot value is 250 g (`--copt=-DAPP_MASS_GRAMS=<g>`). `#DS` carries it as `mass=`, and both `apex_device_tui` (LOCAL DRIVE > mass) and `apex_payload_tui` (`m`) can set it |
+| `mass [<g> [live]]` | Shows or sets the payload mass declared in DEVICE_INFO. Applied at once, not staged: a payload with a live session re-enumerates so the host reads a fresh DEVICE_INFO; `<g> live` instead sends an in-flight PHYS_INFO update (CONNECTED only). Lasts until reset; the boot value is 250 g (`--copt=-DAPP_MASS_GRAMS=<g>`). `#DS` carries it as `mass=`, and `apex_device_tui` can set it (LOCAL DRIVE > mass) |
 | `reboot` | MCU reset: default profile, `uart swap` off |
 
 ## Running the conformance walk against it
