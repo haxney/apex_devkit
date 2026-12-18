@@ -327,12 +327,42 @@ bazel run //host_emulator/tools:apex_payload_tui -- --port /dev/cu.usbmodem3102 
 bazel run //host_emulator/tools:apex_payload_tui -- --replay logdump    # newest apex_payload_*.log
 ```
 
-With two boards plugged in, `--port` is required (auto-detect finds both).
+With two boards plugged in, `--port` is required (auto-detect finds both). The
+decoder locks its port, so a second copy waits instead of sharing it.
 `--swap` sends `uart swap on` on every (re)connect, for a straight-through UART
 cable; with a crossover cable leave it off, because the swap then breaks the
 link. Sessions log to `logdump/apex_payload_<stamp>.log`. Keys: `p` pause,
 `PgUp`/`PgDn` scroll, `b` hide beacons/heartbeats/HOST_STATE, `e` hide events,
-`x` hex rows, `c` clear, `:` raw console command, `?` help, `q` quit.
+`x` cycle the view, `c` clear, `:` raw console command, `?` help, `q` quit.
+
+**What the bytes should look like on the wire.** `x` (or `--wire` / `--fields`)
+adds, under each decoded line, the exact bytes on the UART — the COBS encoding
+plus the trailing `0x00` delimiter that the `#RX`/`#TX` records omit — and then
+a field breakdown (COBS code byte, decoded header, payload, CRC check):
+
+```
+TX pay->host CFG dev ff  VERSION_BEACON min=1 max=1
+     wire 07 ff 01 ff 05 0c 01 02 01 03 42 fb 00   (13 B, 1.13 ms @ 115200 8N1)
+     header  PV=ff (beacon)  TT=01 (CONFIG)  ID=ff  LEN=5
+     crc     fb42 (little-endian, CRC-16/CCITT-FALSE over header+payload) ok
+```
+
+**Checking a capture from elsewhere.** `--decode` takes bytes seen on another
+device or a logic analyzer, as hex text (`"07 ff 01 ..."`, `0x07,0xff`, or a
+dump with an `offset:` column), a hex or raw-binary file, or `-` for stdin. It
+splits them on `0x00`, applies the same drop rules as the APEX library's
+receiver, and says which frames are valid. Exit status 0 means every complete
+frame was valid. No hardware needed:
+
+```sh
+bazel run //host_emulator/tools:apex_payload_tui -- --decode "07 ff 01 ff 05 0c 01 02 01 03 42 fb 00"
+bazel run //host_emulator/tools:apex_payload_tui -- --decode capture.bin
+```
+
+A fragment before the first `0x00` (capture started mid-frame) or after the
+last one is reported but not counted as an error. Long runs with no `0x00` at
+all, or every frame failing, usually mean a baud-rate mismatch (APEX is 115200
+8N1), a missing common ground, or the wrong pin.
 
 ### Conformance walks
 

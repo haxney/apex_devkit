@@ -11,7 +11,13 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import apex_codec as c  # noqa: E402
-from apex_payload_tui import Decoder, format_entry  # noqa: E402
+import apex_wire as w  # noqa: E402
+from apex_payload_tui import Decoder, PayloadLink, format_entry  # noqa: E402
+
+try:
+    import serial  # noqa: F401
+except ImportError:
+    serial = None
 
 # Captured from the H533 payload emulator in monitor mode.
 TX_BEACON = "#TX 07ff01ff050c0102010342fb"
@@ -94,12 +100,82 @@ class DecoderTests(unittest.TestCase):
         self.assertTrue(self.d.st.mon_on)
         self.assertEqual(self.d.st.board, "H533")
 
-    def test_format_entry_hex_row(self):
+    def test_format_entry_views(self):
         e = self.feed(TX_BEACON)
-        rows = format_entry(e, hex_rows=True)
-        self.assertEqual(len(rows), 2)
+        self.assertEqual(len(format_entry(e, 0)), 1)
+        rows = format_entry(e, 1)
         self.assertIn("TX pay->host", rows[0])
-        self.assertIn("07ff01ff050c0102010342fb", rows[1])
+        # Wire view: the COBS bytes plus the 0x00 delimiter.
+        self.assertIn("wire 07 ff 01 ff 05 0c 01 02 01 03 42 fb 00", rows[1])
+        fields = "\n".join(format_entry(e, 2))
+        self.assertIn("header  PV=ff (beacon)  TT=01 (CONFIG)  ID=ff  LEN=5", fields)
+        self.assertIn("ok", fields.splitlines()[-1])
+
+
+BEACON = bytes.fromhex("07ff01ff050c0102010342fb")
+HEARTBEAT = bytes.fromhex("0401010a038f2a")
+
+
+class WireTests(unittest.TestCase):
+    def test_wire_bytes_add_delimiter(self):
+        self.assertEqual(w.wire_bytes(BEACON), BEACON + b"\x00")
+
+    def test_clean_stream(self):
+        data = w.wire_bytes(BEACON) + w.wire_bytes(HEARTBEAT)
+        fr = w.check_stream(data)
+        self.assertEqual([f.verdict for f in fr], ["ok", "ok"])
+        self.assertTrue(w.verdict(fr, len(data)).startswith("looks like valid APEX"))
+
+    def test_mid_frame_start_and_cut_end_are_not_errors(self):
+        data = b"\x42\xfb\x00" + w.wire_bytes(HEARTBEAT) + BEACON[:5]
+        fr = w.check_stream(data)
+        self.assertEqual([f.verdict for f in fr], ["partial", "ok", "incomplete"])
+        self.assertEqual(fr[1].offset, 3)
+        self.assertTrue(w.verdict(fr, len(data)).startswith("looks like valid APEX"))
+
+    def test_bad_crc_first_frame_is_reported(self):
+        bad = bytearray(HEARTBEAT)
+        bad[-1] ^= 0x01
+        fr = w.check_stream(w.wire_bytes(bytes(bad)))
+        self.assertEqual(fr[0].verdict, "crc")
+        self.assertIn("BAD, expected 2a8f", "\n".join(w.field_lines(bytes(bad))))
+
+    def test_gate_rejects_low_code_byte(self):
+        self.assertIn("< 04", w.gate_reason(bytes([3, 1, 1, 1, 1])))
+        self.assertIn("device-ID", w.gate_reason(bytes([5, 1, 1, 0, 1])))
+        self.assertIsNone(w.gate_reason(HEARTBEAT))
+
+    def test_no_delimiters_means_not_apex(self):
+        data = bytes(range(1, 256)) * 2
+        fr = w.check_stream(data)
+        self.assertEqual(fr[0].verdict, "incomplete")
+        self.assertIn("not APEX framing", w.verdict(fr, len(data)))
+
+    def test_parse_hex_text_forms(self):
+        want = bytes([0x07, 0xFF, 0x01])
+        for s in ("07 ff 01", "07ff01", "0x07, 0xFF, 0x01", "[07,ff,01]", "00000000: 07 ff\n00000002: 01"):
+            self.assertEqual(w.parse_hex_text(s), want, s)
+        with self.assertRaises(ValueError):
+            w.parse_hex_text("7 ff")
+
+
+@unittest.skipIf(serial is None or not hasattr(os, "openpty"), "needs pyserial and a pty")
+class PortLockTests(unittest.TestCase):
+    def test_second_open_is_refused(self):
+        master, slave = os.openpty()
+        try:
+            port = os.ttyname(slave)
+            a = PayloadLink(port, 115200, swap=False, send_mon=False, log_path=None)
+            b = PayloadLink(port, 115200, swap=False, send_mon=False, log_path=None)
+            self.assertTrue(a._open())
+            try:
+                self.assertFalse(b._open())
+                self.assertIn("in use", b._last_err)
+            finally:
+                a._ser.close()
+        finally:
+            os.close(master)
+            os.close(slave)
 
 
 if __name__ == "__main__":

@@ -18,6 +18,7 @@ py_library(
     srcs = [
         "apex_codec.py",
         "apex_model.py",
+        "apex_wire.py",
         "serial_link.py",
     ],
     imports = ["."],

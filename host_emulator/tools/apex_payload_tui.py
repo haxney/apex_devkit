@@ -10,11 +10,13 @@ activation state on top. Read-only apart from the `:` raw-command prompt.
     python3 apex_payload_tui.py --port /dev/cu.usbmodem3102   # system Python + pyserial
 
 Each session is logged to logdump/apex_payload_<stamp>.log; `--replay FILE` replays one.
+`--decode BYTES|FILE|-` checks bytes captured elsewhere (logic analyzer, another
+board) without hardware: splits them on 0x00 and says which frames are valid APEX.
 `--swap` sends `uart swap on` on every (re)connect, for a straight-through UART
 cable. Leave it off with a crossover cable: the swap then breaks the link.
 
 Keys: p pause  PgUp/PgDn scroll  b hide beacons/heartbeats  e hide events
-      x hex rows  c clear  : raw command  ? help  q quit
+      x view (decoded / +wire bytes / +fields)  c clear  : raw command  ? help  q quit
 """
 
 from __future__ import annotations
@@ -33,6 +35,7 @@ from typing import Deque, Dict, List, Optional, Tuple
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import apex_codec as codec  # noqa: E402
+import apex_wire as wire  # noqa: E402
 from apex_codec import ACT_STATE, FLIGHT, PRECOND, bits, name  # noqa: E402
 from serial_link import ReplayLink, SerialLink, add_link_args, pick_port, resolve_relative_paths  # noqa: E402
 
@@ -198,14 +201,24 @@ class Decoder:
         return (time.monotonic() if now is None else now) - self.last_rx
 
 
-def format_entry(e: Entry, hex_rows: bool = False) -> List[str]:
+VIEWS = ("decoded", "wire", "fields")
+
+
+def format_entry(e: Entry, view: int = 0) -> List[str]:
+    """view 0: one decoded line; 1: + exact wire bytes; 2: + field breakdown."""
     ts = time.strftime("%H:%M:%S", time.localtime(e.wall)) + f".{int((e.wall % 1) * 1000):03d}"
     if e.kind in ("rx", "tx"):
         arrow = "RX host->pay" if e.kind == "rx" else "TX pay->host"
         dev = f"dev {e.dev:02x}" if e.dev is not None else "dev --"
         rows = [f"{ts} {arrow} {e.tag:<3} {dev}  {e.text}"]
-        if hex_rows and e.hexstr:
-            rows.append(f"{'':12} {'':12} hex {e.hexstr}")
+        if view >= 1 and e.hexstr:
+            try:
+                enc = bytes.fromhex(e.hexstr)
+            except ValueError:
+                return rows + [f"{'':25} {e.hexstr} (unparseable)"]
+            rows.append(f"{'':25} {wire.wire_line(enc)}")
+            if view >= 2:
+                rows.extend(f"{'':25} {ln}" for ln in wire.field_lines(enc))
         return rows
     label = {"event": "  event     ", "sys": "  ---       ", "repl": "  console   "}.get(e.kind, "            ")
     return [f"{ts} {label} {e.text}"]
@@ -222,6 +235,23 @@ class PayloadLink(SerialLink):
     def __init__(self, port: str, baud: int, swap: bool, send_mon: bool, log_path: Optional[str]) -> None:
         super().__init__(port, baud, send_mon=send_mon, log_path=log_path)
         self.swap = swap
+
+    def _open(self) -> bool:
+        # Exclusive lock, so a second copy of this tool on the same port waits
+        # instead of stealing bytes (and sending `mon off` under the first).
+        try:
+            import serial
+            self._ser = serial.Serial(self.port_name, self.baud, timeout=0.05,
+                                      write_timeout=0.5, exclusive=True)
+            self._ser.reset_input_buffer()
+            return True
+        except Exception as e:  # SerialException, OSError, ValueError (bad port name)
+            self._ser = None
+            msg = str(e)
+            if "lock" in msg.lower():
+                msg = "port is in use by another program (another decoder or host TUI?)"
+            self._last_err = msg
+            return False
 
     def _connect_sequence(self) -> None:
         while not self._cmdq.empty():
@@ -274,7 +304,7 @@ def run_plain(link, dec: Decoder, args: argparse.Namespace) -> int:
             e = dec.on_line(ln.kind, ln.text, ln.wall, ln.t)
             if e is None or (args.quiet and e.quiet):
                 continue
-            for row in format_entry(e, args.hex):
+            for row in format_entry(e, args.view):
                 print(row, flush=True)
     except KeyboardInterrupt:
         pass
@@ -286,6 +316,20 @@ def run_plain(link, dec: Decoder, args: argparse.Namespace) -> int:
     print(f"# frames rx={dec.counts['rx']} (bad {dec.counts['rx_err']}) "
           f"tx={dec.counts['tx']} (bad {dec.counts['tx_err']})", flush=True)
     return 0
+
+
+def run_decode(arg: str) -> int:
+    """Offline check of captured bytes. Exit 0 if every complete frame is valid APEX."""
+    try:
+        data = wire.load_capture(arg, sys.stdin)
+    except ValueError as e:
+        sys.stderr.write(f"cannot parse bytes: {e}\n")
+        return 2
+    for ln in wire.report(data):
+        print(ln)
+    frames = wire.check_stream(data)
+    bad = any(f.verdict not in wire.UNJUDGED + ("ok",) for f in frames)
+    return 1 if bad or not any(f.verdict == "ok" for f in frames) else 0
 
 
 # ---------------------------------------------------------------------------
@@ -306,7 +350,7 @@ class App:
         self.scroll = 0
         self.hide_quiet = args.quiet
         self.hide_events = False
-        self.hex_rows = args.hex
+        self.view = args.view
         self.prompt: Optional[str] = None
         self.show_help = False
         self.msg = ""
@@ -386,7 +430,7 @@ class App:
                 a = self.attr(C_OK)
             else:
                 a = self.attr(C_DIM)
-            for i, r in enumerate(format_entry(e, self.hex_rows)):
+            for i, r in enumerate(format_entry(e, self.view)):
                 rows.append((r, a if i == 0 else self.attr(C_DIM)))
         return rows
 
@@ -424,7 +468,8 @@ class App:
             self.hide_events = not self.hide_events
             self.flash("events " + ("hidden" if self.hide_events else "shown"))
         elif ch == ord("x"):
-            self.hex_rows = not self.hex_rows
+            self.view = (self.view + 1) % len(VIEWS)
+            self.flash(f"view: {VIEWS[self.view]}")
         elif ch == ord("c"):
             self.feed.clear()
             self.dec.counts.clear()
@@ -515,8 +560,8 @@ class App:
             flags.append("quiet")
         if self.hide_events:
             flags.append("no events")
-        if self.hex_rows:
-            flags.append("hex")
+        if self.view:
+            flags.append(VIEWS[self.view])
         if self.paused:
             flags.append(f"PAUSED +{self.scroll}" if self.scroll else "PAUSED")
         hdr = " traffic (RX = host->payload, TX = payload->host) " + (f"[{', '.join(flags)}] " if flags else "")
@@ -542,7 +587,7 @@ class App:
         if self.msg and time.monotonic() < self.msg_until:
             self.put(h - 1, 0, f" {self.msg}".ljust(w), self.attr(C_TITLE, curses.A_BOLD))
             return
-        keys = " q quit  p pause  PgUp/PgDn scroll  b quiet  e events  x hex  c clear  : command  ? help"
+        keys = " q quit  p pause  PgUp/PgDn scroll  b quiet  e events  x view  c clear  : command  ? help"
         self.put(h - 1, 0, keys.ljust(w), self.attr(C_TITLE))
 
     def _draw_help(self, h: int, w: int) -> None:
@@ -551,7 +596,8 @@ class App:
             "PgUp/Up   scroll back (pauses); PgDn/Down forward; End = live",
             "b         hide beacons, heartbeats and HOST_STATE",
             "e         hide [apex_dev] events and console text",
-            "x         show the raw encoded frame (hex) under each line",
+            "x         cycle view: decoded / + exact wire bytes (with the 0x00",
+            "          delimiter) / + field breakdown (COBS, header, payload, CRC)",
             "c         clear the feed and counters",
             ":         send a raw command to the payload console",
             "          e.g. status, diag, uart swap on, reboot, trig",
@@ -600,12 +646,24 @@ def main() -> int:
     ap.add_argument("--plain", action="store_true", help="print decoded lines to stdout instead of the curses view")
     ap.add_argument("--duration", type=float, default=0.0, help="--plain: stop after this many seconds")
     ap.add_argument("--quiet", action="store_true", help="start with beacons/heartbeats/HOST_STATE hidden")
-    ap.add_argument("--hex", action="store_true", help="show the raw encoded frame under each line")
+    ap.add_argument("--wire", "--hex", dest="wire", action="store_true",
+                    help="show the exact on-wire bytes under each line")
+    ap.add_argument("--fields", action="store_true",
+                    help="show the wire bytes plus a field breakdown (COBS, header, payload, CRC)")
+    ap.add_argument("--decode", metavar="BYTES|FILE|-",
+                    help="check a captured byte stream (hex text, hex/binary file, or stdin) and exit")
     ap.add_argument("--replay", metavar="FILE|DIR", help="replay a session log (DIR: newest apex_payload_*.log)")
     ap.add_argument("--speed", type=float, default=1.0, help="replay speed multiplier")
     ap.add_argument("--loop", action="store_true", help="loop the replay file")
     args = ap.parse_args()
+    args.view = 2 if args.fields else (1 if args.wire else 0)
     resolve_relative_paths(args, ("log", "log_dir", "replay"))
+    if args.decode:
+        wd = os.environ.get("BUILD_WORKING_DIRECTORY")
+        if wd and args.decode != "-" and not os.path.isabs(args.decode) \
+                and os.path.isfile(os.path.join(wd, args.decode)):
+            args.decode = os.path.join(wd, args.decode)
+        return run_decode(args.decode)
 
     link = make_link(args)
     dec = Decoder()
