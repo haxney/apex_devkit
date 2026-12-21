@@ -10,8 +10,18 @@
 
 /* ---- Cortex-M0+ core handlers ---- */
 
+/* Double-ECC errors on flash reads: counted here instead of hanging, so the
+ * profile store (dev_prof.c) can read a copy cut short by a power loss and
+ * treat it as damaged. */
+volatile uint32_t g_flash_eccd;
+
 void NMI_Handler(void)
 {
+  if (__HAL_FLASH_GET_FLAG(FLASH_FLAG_ECCD)) {
+    __HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_ECCD);
+    g_flash_eccd++;
+    return;
+  }
   while (1) {
   }
 }

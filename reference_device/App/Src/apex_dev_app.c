@@ -484,7 +484,7 @@ void apex_dev_app_init(void)
   dcfg.on_host_state = on_dev_host_state;
   apex_device_init(&g_dev, &dcfg);
 
-  dev_config_defaults(&g_active);
+  dev_prof_boot(&g_active); /* the saved boot slot, else the built-in default */
   g_staged = g_active;
   dev_app_rebuild();
 

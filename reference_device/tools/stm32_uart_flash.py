@@ -8,9 +8,10 @@ RESET, flash, remove the jumper, press RESET again.
     bazel run //reference_device/tools:stm32_uart_flash -- --port /dev/cu.usbmodem3102
     bazel run //reference_device/tools:stm32_uart_flash -- --port PORT --image other.bin
 
-Erases flash bank 1 only (where the firmware lives), writes the image at
-0x08000000 and reads all of it back. Bank 2, the H533's flight log, is left
-as it is.
+Erases only the bank-1 sectors the image covers, writes it at 0x08000000
+and reads all of it back. The saved device profiles (bank 1, sectors 30-31)
+and bank 2, the H533's flight log, are left as they are. --full-erase erases
+all of bank 1, saved profiles included.
 
 Exit status: 0 flashed and verified, 1 failed, 2 usage.
 """
@@ -33,6 +34,8 @@ ACK, NACK = 0x79, 0x1F
 FLASH_BASE = 0x08000000
 BLOCK = 256
 ERASE_BANK1 = 0xFFFE
+SECTOR = 8192            # STM32H533 flash sector
+PROF_FIRST_SECTOR = 30   # the saved-profile store (reference_device/App/Src/dev_prof.c)
 PID_H533 = 0x478  # STM32H523/H533 (DBGMCU_IDCODE DEV_ID)
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -111,6 +114,20 @@ class Bootloader:
         self.s.write(b + bytes([b[0] ^ b[1]]))
         self._ack(f"erase {code:#06x}", timeout=60.0)
 
+    def erase_sectors(self, sectors) -> None:
+        """EXTENDED_ERASE of a list of sectors: N-1 then each number, 16-bit
+        big-endian, then the XOR of all of those bytes."""
+        sectors = list(sectors)
+        if not 1 <= len(sectors) <= 0xFFF0:
+            raise BootloaderError("erase: bad sector list")
+        self._cmd(0x44, "EXTENDED_ERASE")
+        body = (len(sectors) - 1).to_bytes(2, "big") + b"".join(n.to_bytes(2, "big") for n in sectors)
+        cs = 0
+        for x in body:
+            cs ^= x
+        self.s.write(body + bytes([cs]))
+        self._ack(f"erase sectors {sectors[0]}..{sectors[-1]}", timeout=60.0)
+
     def write(self, a: int, data: bytes) -> None:
         self._cmd(0x31, "WRITE")
         self._addr(a, f"WRITE address {a:#x}")
@@ -131,10 +148,20 @@ class Bootloader:
         return out
 
 
+def sectors_for(n_bytes: int) -> int:
+    """Bank-1 sectors an image of n_bytes at 0x08000000 covers."""
+    return max(1, -(-n_bytes // SECTOR))
+
+
 def flash_image(port: str, image: bytes, expect_pid: Optional[int] = PID_H533,
-                say: Callable[[str], None] = print) -> None:
-    """Erase bank 1, write `image` at 0x08000000, read it all back. Raises
-    BootloaderError on any failure."""
+                say: Callable[[str], None] = print, full_erase: bool = False) -> None:
+    """Erase the sectors `image` covers (all of bank 1 with full_erase), write
+    it at 0x08000000, read it all back. Raises BootloaderError on any
+    failure."""
+    n_sec = sectors_for(len(image))
+    if not full_erase and n_sec > PROF_FIRST_SECTOR:
+        raise BootloaderError(f"image is {len(image)} bytes: it would overwrite the saved-profile "
+                              f"store at sector {PROF_FIRST_SECTOR} (use --full-erase)")
     image = image + b"\xff" * (-len(image) % BLOCK)
     with Bootloader(port) as bl:
         say(f"bootloader {bl.sync()}")
@@ -142,8 +169,12 @@ def flash_image(port: str, image: bytes, expect_pid: Optional[int] = PID_H533,
         if expect_pid is not None and pid != expect_pid:
             raise BootloaderError(f"product id {pid:#05x}, expected {expect_pid:#05x} "
                                   "(not an STM32H533: wrong board, or pass --any-chip)")
-        say(f"product id {pid:#05x}; erasing bank 1")
-        bl.erase_special(ERASE_BANK1)
+        if full_erase:
+            say(f"product id {pid:#05x}; erasing bank 1 (saved profiles too)")
+            bl.erase_special(ERASE_BANK1)
+        else:
+            say(f"product id {pid:#05x}; erasing sectors 0-{n_sec - 1} (saved profiles kept)")
+            bl.erase_sectors(range(n_sec))
         t = time.monotonic()
         for off in range(0, len(image), BLOCK):
             bl.write(FLASH_BASE + off, image[off:off + BLOCK])
@@ -167,6 +198,8 @@ def main(argv=None) -> int:
     ap.add_argument("--port", required=True, help="the board's ST-Link VCP")
     ap.add_argument("--image", help="raw .bin for 0x08000000 (default: the H533 reference device)")
     ap.add_argument("--any-chip", action="store_true", help="skip the STM32H533 product-id check")
+    ap.add_argument("--full-erase", action="store_true",
+                    help="erase all of bank 1 first, saved device profiles included")
     args = ap.parse_args(argv)
     wd = os.environ.get("BUILD_WORKING_DIRECTORY")
     if args.image and wd and not os.path.isabs(args.image):
@@ -175,7 +208,8 @@ def main(argv=None) -> int:
     if not path:
         ap.error("no --image, and no reference_device_h533.bin beside this tool")
     try:
-        flash_image(args.port, open(path, "rb").read(), None if args.any_chip else PID_H533)
+        flash_image(args.port, open(path, "rb").read(), None if args.any_chip else PID_H533,
+                    full_erase=args.full_erase)
     except (BootloaderError, OSError) as e:
         sys.stderr.write(f"flash failed: {e}\n")
         return 1

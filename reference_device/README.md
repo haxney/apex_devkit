@@ -156,7 +156,8 @@ mass [<g> [live]]             show / set the DEVICE_INFO mass (1..65535 g)
 uart swap <on|off>            swap the APEX UART TX/RX pins (straight-through cable)
 txmute <on|off>               test hook: stop transmitting on the APEX UART
 ackdrop <n>                   test hook: drop the next n activation ACKs
-reboot                        MCU reset (back to the default profile)
+prof [list|show|save|load|use|boot|del|wipe]   saved profiles in flash (see Saved profiles)
+reboot                        MCU reset (back to the power-up profile)
 diag [on|off]                 link counters: one-shot, or a 1 Hz print
 mon <on|off|status>           machine-readable records for the PC dashboard
 flog [status|on|off|dump|erase|fill <KB>]   flight log in flash (H533 only; see Flight log)
@@ -233,8 +234,65 @@ after the index is exactly what `pre add` accepts, so a listing can be replayed:
 #PRE active 2 label=FLY src=gpio pin=4 level=hi ms=100 start=host cond=flying param=0 auto=1
 ```
 
-The profile lives in **RAM**. A reset or `reboot` returns to `default`; the
-dashboard can save a profile to a file and re-apply it on connect.
+The profile you edit lives in **RAM**. A reset, `reboot` or power cut returns
+to the **power-up profile**: the saved slot chosen with `prof boot`, or the
+built-in `default` if there is none. The dashboard can also save a profile to a
+file and re-apply it on connect.
+
+### Saved profiles
+
+Up to 8 profiles can be kept in the board's own flash, so it flies a chosen
+profile with no PC attached and you can switch between them in the field from
+any serial terminal (or the dashboard's **SAVED ON DEVICE** menu), with no
+profile files or network needed.
+
+| Command | Does |
+| --- | --- |
+| `prof` / `prof list` | The 8 slots; `*` marks the one applied at power-up |
+| `prof save <n> [name]` | Save the **active** profile in slot `n` (name: 1–15 letters, digits, `_ - .`). Staged edits are not saved: `apply` first |
+| `prof use <n>` | Stage and apply slot `n` in one step (re-enumerates, like `apply`) |
+| `prof load <n>` | Stage slot `n` only; `apply` to use it |
+| `prof show <n>` | Print slot `n` as a `#CFG slot<n>` / `#PRE slot<n>` listing |
+| `prof boot <n\|off>` | Apply slot `n` at every power-up; `off` = the built-in default |
+| `prof del <n>` / `prof wipe` | Empty one slot / erase the whole store |
+
+Typical setup on the bench, once per board:
+
+```
+apex> preset nogpio
+apex> apply
+apex> prof save 1 uart
+...load or type the next profile, apply it, then:
+apex> prof save 2 gpio
+apex> prof boot 2
+```
+
+and in the field: `prof use 1` to switch now, `prof boot 1` to make it stick.
+`status` shows which slot the board powered up with.
+
+**Where it lives.** Two copies of the store, written in turn: the H533 uses
+bank 1 sectors 30–31 (`0x0803C000`, 8 KB each; bank 2 stays the flight
+log's), the G071 its top 8 KB (pages 60–63, `0x0801E000`). Every change
+writes the whole store to the copy not in use, slots first and the header
+(sequence number + CRC-32) last; at power-up the newest copy whose CRC holds
+wins. A power cut mid-save leaves the previous store in charge, and a copy
+that fails ECC is treated as damaged rather than hanging the board. At boot the
+power-up slot is checked like `apply` would check it; if it does not load, the
+board says so on the VCP and uses the built-in default.
+
+**Limits.** Erasing flash stalls the CPU for tens of milliseconds (the
+firmware runs from the same flash), so `save`, `boot`, `del` and `wipe` are
+refused while the payload is ENABLING, ENABLED or EXECUTING. `prof use` and
+`prof load` only read flash and work any time `apply` does. The mass
+(`mass`) is not part of a profile. Reflashing the firmware leaves the store
+alone unless the flashing tool does a full-chip erase.
+
+The store's logic (`App/Src/prof_store.c`) is tested on the PC against a
+simulated flash, including a power cut at every step of a save:
+
+```sh
+bazel test //reference_device/tools:prof_store_test
+```
 
 ### Device state and lifecycle
 

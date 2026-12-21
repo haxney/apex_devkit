@@ -13,6 +13,7 @@ import curses
 import glob
 import locale
 import os
+import re
 import sys
 import time
 from typing import Callable, List, Optional, Tuple
@@ -31,6 +32,8 @@ from apex_host_tui import C_DIM, C_ERR, C_HDR, C_OK, C_WARN, App, MenuItem  # no
 from serial_link import ReplayLink, add_link_args, open_link, resolve_relative_paths  # noqa: E402
 
 DEFAULT_PROFILE_FILE = "apex_device_profile.txt"
+PROF_SLOTS = 8  # flash profile slots on the device (prof_store.h PROF_SLOTS)
+PROF_NAME_RE = re.compile(r"[A-Za-z0-9_.-]{1,15}")
 NEW_PRECOND = "NEW src=timer ms=500 start=host cond=none"
 TRIGGER_SOURCES = {0: "host command", 1: "button", 255: "-"}
 
@@ -53,6 +56,14 @@ MENU: List[MenuItem] = [
     MenuItem("PROFILE FILES", group=True),
     MenuItem("save profile...", prompt="save", hint="write the staged (or active) profile as replayable REPL commands"),
     MenuItem("load profile...", prompt="load", hint="stage a saved profile; follow with `apply`"),
+    MenuItem("SAVED ON DEVICE (flash)", group=True),
+    MenuItem("list saved profiles", cmd="prof",
+             hint="the device's flash slots; * = the one applied at power-up"),
+    MenuItem("use slot...", prompt="puse", hint="stage and apply a saved slot in one step (re-enumerates)"),
+    MenuItem("save active to slot...", prompt="psave",
+             hint="store the ACTIVE profile in a flash slot: <n> [name]; survives power loss"),
+    MenuItem("power-up slot...", prompt="pboot", hint="slot applied at power-up, or off for the built-in default"),
+    MenuItem("delete slot...", prompt="pdel"),
     MenuItem("LOCAL DRIVE", group=True),
     MenuItem("start precondition  >", submenu="start", hint="NotStarted -> Running, as the device itself would"),
     MenuItem("pass precondition  >", submenu="pass", hint="latch a precondition Valid (manual preconditions)"),
@@ -66,7 +77,7 @@ MENU: List[MenuItem] = [
     MenuItem("rearm (fresh state)", cmd="rearm",
              hint="same profile, fresh activation state (clears EXHAUSTED / FAULT / latched preconditions)"),
     MenuItem("re-enumerate", cmd="reenum", hint="announce RESET_REQUEST; device state survives"),
-    MenuItem("reboot MCU", cmd="reboot", hint="back to the power-on default profile (and uart swap off)"),
+    MenuItem("reboot MCU", cmd="reboot", hint="back to the power-up profile (and uart swap off)"),
     MenuItem("RIG / DIAG", group=True),
     MenuItem("uart swap on", cmd="uart swap on", hint="swap APEX UART TX/RX for a straight-through cable"),
     MenuItem("uart swap off", cmd="uart swap off"),
@@ -109,7 +120,9 @@ HELP_LINES = [
     "  start=host cond=throttle param=5 auto=1",
     "src: timer (Valid ms after Running) | gpio (Pin 3/4 held ms)",
     "     | manual (you `pass` / `fail` it).  start: auto | host.",
-    "The profile lives in RAM: `reboot` returns to the default.",
+    "The profile lives in RAM: `reboot` returns to the power-up",
+    "profile. SAVED ON DEVICE keeps up to 8 in flash: `use` one in",
+    "the field, and pick which one the board powers up with.",
     "Mass (LOCAL DRIVE > mass) is NOT staged:",
     "it applies at once and re-enumerates if a host holds a session.",
 ]
@@ -218,7 +231,25 @@ class DeviceApp(App):
                 return None, "1..65535 g"
             return f"mass {g}" + (" live" if live else ""), None
 
+        def slot_cmd(verb: str, allow_off: bool = False, allow_name: bool = False):
+            def submit(s: str) -> Tuple[Optional[str], Optional[str]]:
+                words = s.split()
+                if allow_off and words == ["off"]:
+                    return f"prof {verb} off", None
+                if not words or not words[0].isdigit() or not 1 <= int(words[0]) <= PROF_SLOTS:
+                    return None, f"slot 1..{PROF_SLOTS}" + (" or off" if allow_off else "")
+                if len(words) > (2 if allow_name else 1):
+                    return None, "<slot> [name]" if allow_name else "<slot>"
+                if len(words) == 2 and not PROF_NAME_RE.fullmatch(words[1]):
+                    return None, "name: 1..15 of letters, digits, _ - ."
+                return f"prof {verb} " + " ".join(words), None
+            return submit
+
         specs = {
+            "puse": ("use saved slot (1-8)", "1", slot_cmd("use")),
+            "psave": ("save ACTIVE profile to slot: <n> [name]", "1", slot_cmd("save", allow_name=True)),
+            "pboot": ("power-up slot (1-8 | off)", "1", slot_cmd("boot", allow_off=True)),
+            "pdel": ("delete saved slot (1-8)", "", slot_cmd("del")),
             "mass": ("mass grams [live]  (applied now, not staged)",
                      str(self.model.ds.mass) if self.model.ds.mass is not None else "250", mass),
             "add": ("pre add <label> key=value ..", NEW_PRECOND, add),

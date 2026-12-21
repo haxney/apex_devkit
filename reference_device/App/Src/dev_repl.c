@@ -345,7 +345,13 @@ static void print_help(void)
       "  ackdrop <n>                   test hook: drop the next n activation ACKs\r\n");
   vcp_puts("  mass [<g> [live]]             show / set the DEVICE_INFO mass (1..65535 g);\r\n"
       "                                re-enumerates a live session; `live` = PHYS_INFO\r\n");
-  vcp_puts("  reboot                        MCU reset (back to the default profile)\r\n"
+  vcp_puts("  prof [list]                   saved profiles in flash (8 slots; * = power-up)\r\n"
+      "  prof show <n> | load <n>      print slot n | stage it (then `apply`)\r\n"
+      "  prof use <n>                  stage and apply slot n in one step\r\n");
+  vcp_puts("  prof save <n> [name]          save the ACTIVE profile in slot n\r\n"
+      "  prof boot <n|off>             slot applied at power-up (off = built-in default)\r\n"
+      "  prof del <n> | prof wipe      empty slot n | erase every slot\r\n");
+  vcp_puts("  reboot                        MCU reset (back to the power-up profile)\r\n"
       "  diag [on|off]                 link counters: one-shot, or a 1 Hz print\r\n");
   vcp_puts("  mon <on|off|status>           machine-readable records for the PC dashboard\r\n");
   vcp_puts("  flog [status|on|off|dump|erase]   flight log in flash (H533): APEX traffic\r\n"
@@ -388,6 +394,7 @@ static void print_status(void)
   vcp("profile: %s  mon=%s\r\n", dev_config_dirty() ? "staged edits pending `apply`" : "clean",
       s_mon_on ? "on" : "off");
   dev_flog_status_line();
+  dev_prof_status_line();
 }
 
 static void print_profiles(void)
@@ -672,6 +679,7 @@ static void dispatch_line(char* line)
   }
   else if (strcmp(c, "mass") == 0) cmd_mass(argc, argv);
   else if (strcmp(c, "flog") == 0) dev_flog_cmd(argc, argv);
+  else if (strcmp(c, "prof") == 0) dev_prof_cmd(argc, argv);
   else if (strcmp(c, "reenum") == 0)
   {
     if (apex_device_request_reenumeration(&g_dev) == APEX_OK) vcp("ok\r\n");

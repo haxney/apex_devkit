@@ -9,6 +9,7 @@
 #   bazel test //reference_device/tools:all
 
 load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
 load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
 
 package(default_visibility = ["//visibility:public"])
@@ -98,6 +99,18 @@ cc_binary(
     copts = ["-Ireference_device/App/Inc"],
 )
 
+# The firmware's flash profile store (App/Src/prof_store.c) on a simulated
+# flash: round trips, the two copies taking turns, a power cut at every point
+# of a save, ECC failures and junk.
+cc_test(
+    name = "prof_store_test",
+    srcs = [
+        "prof_store_test.c",
+        "//reference_device:prof_store_srcs",
+    ],
+    copts = ["-Ireference_device/App/Inc"],
+)
+
 # Flash a board through the STM32 ROM bootloader over its ST-Link VCP (no probe
 # software; BOOT0 jumper). Default image: the H533 reference device.
 py_library(
@@ -112,6 +125,12 @@ py_binary(
     name = "stm32_uart_flash",
     srcs = ["stm32_uart_flash.py"],
     main = "stm32_uart_flash.py",
+    deps = [":stm32_uart_flash_lib"],
+)
+
+py_test(
+    name = "test_stm32_uart_flash",
+    srcs = ["test_stm32_uart_flash.py"],
     deps = [":stm32_uart_flash_lib"],
 )
 

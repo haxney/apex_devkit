@@ -216,3 +216,15 @@ filegroup(
     ],
     visibility = ["//reference_device/tools:__pkg__"],
 )
+
+# The flash profile store on its own (no HAL), for
+# //reference_device/tools:prof_store_test.
+filegroup(
+    name = "prof_store_srcs",
+    srcs = [
+        "App/Inc/dev_profile.h",
+        "App/Inc/prof_store.h",
+        "App/Src/prof_store.c",
+    ],
+    visibility = ["//reference_device/tools:__pkg__"],
+)

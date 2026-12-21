@@ -235,6 +235,11 @@ static void flush_all(void)
 /* Hooks from the app                                                  */
 /* ------------------------------------------------------------------ */
 
+void dev_flog_quiesce(void)
+{
+  if (s_unavail == NULL) flog_ring_service(&s_ring, true);
+}
+
 void dev_flog_init(void)
 {
   flog_enc_init(&s_enc, put_bytes, NULL);
@@ -484,5 +489,6 @@ void dev_flog_cmd(int argc, char* argv[])
   vcp("?? the flight log needs a NUCLEO-H533RE\r\n");
 }
 void dev_flog_status_line(void) {}
+void dev_flog_quiesce(void) {}
 
 #endif
