@@ -4,6 +4,7 @@ the device's side, and the name the bring-up gives it."""
 import os
 import sys
 import unittest
+import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -81,6 +82,35 @@ class HostDac(unittest.TestCase):
 
     def test_unknown_board_goes_ahead(self):
         self.assertIsNone(ab.diagnose_host_dac(None, "")[0])
+
+
+class FlashVerdict(unittest.TestCase):
+    IMG = bytes(range(256)) * 40
+
+    def reply(self, crc, n=None):
+        return f"#FWCRC len={len(self.IMG) if n is None else n} crc={crc:08x}\napex> "
+
+    def test_same_build_skips(self):
+        same, why = ab.flash_verdict(self.IMG, self.reply(zlib.crc32(self.IMG)))
+        self.assertTrue(same)
+        self.assertIn("already runs this build", why)
+
+    def test_other_build_flashes(self):
+        same, why = ab.flash_verdict(self.IMG, self.reply(zlib.crc32(self.IMG) ^ 1))
+        self.assertFalse(same)
+        self.assertIn("another build", why)
+
+    def test_length_mismatch_flashes(self):
+        self.assertFalse(ab.flash_verdict(self.IMG, self.reply(zlib.crc32(self.IMG), n=8))[0])
+
+    def test_old_firmware_flashes(self):
+        same, why = ab.flash_verdict(self.IMG, "?? unknown command 'fwcrc' (try help)\napex> ")
+        self.assertFalse(same)
+        self.assertIn("older firmware", why)
+
+    def test_silent_board_flashes(self):
+        self.assertFalse(ab.flash_verdict(self.IMG, "")[0])
+        self.assertFalse(ab.flash_verdict(self.IMG, "\x1f")[0])
 
 
 if __name__ == "__main__":

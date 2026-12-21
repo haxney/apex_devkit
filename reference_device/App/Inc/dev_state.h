@@ -26,9 +26,11 @@ extern "C" {
 #if defined(STM32H533xx)
 #define DEV_APP_BOARD_NAME "NUCLEO-H533RE"
 #define DEV_APP_BOARD_TAG  "H533"
+#define DEV_APP_FW_MAX_BYTES 0x3C000u /* firmware room below the profile store */
 #else
 #define DEV_APP_BOARD_NAME "NUCLEO-G071RB"
 #define DEV_APP_BOARD_TAG  "G071"
+#define DEV_APP_FW_MAX_BYTES 0x1E000u
 #endif
 
 /* ------------------------------------------------------------------ */

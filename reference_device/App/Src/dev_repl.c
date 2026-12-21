@@ -8,10 +8,12 @@
 #include "dev_state.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "adc.h"
 #include "main.h"
+#include "prof_store.h"
 #include "usart.h"
 
 #define REPL_RX_RING_LEN 256u
@@ -353,7 +355,9 @@ static void print_help(void)
       "  prof del <n> | prof wipe      empty slot n | erase every slot\r\n");
   vcp_puts("  reboot                        MCU reset (back to the power-up profile)\r\n"
       "  diag [on|off]                 link counters: one-shot, or a 1 Hz print\r\n");
-  vcp_puts("  mon <on|off|status>           machine-readable records for the PC dashboard\r\n");
+  vcp_puts("  mon <on|off|status>           machine-readable records for the PC dashboard\r\n"
+      "  fwcrc <bytes>                 CRC-32 of the first <bytes> of program flash\r\n"
+      "                                (apex_bringup: is this build already flashed?)\r\n");
   vcp_puts("  flog [status|on|off|dump|erase]   flight log in flash (H533): APEX traffic\r\n"
       "                                recorded with no PC attached; read it out after landing;\r\n"
       "                                when full the oldest is written over. `flog fill <KB>`:\r\n"
@@ -748,6 +752,19 @@ static void dispatch_line(char* line)
     }
     else if (argc == 2 && strcmp(argv[1], "status") == 0) mon_emit_hello();
     else vcp("?? usage: mon <on|off|status>\r\n");
+  }
+  else if (strcmp(c, "fwcrc") == 0)
+  {
+    /* The CRC-32 (zlib's) of the flash the firmware runs from, over the
+     * length of a .bin the PC holds, so the bring-up tool can tell whether
+     * that build is already on the board without the ROM bootloader. */
+    char* end = NULL;
+    unsigned long n = (argc == 2) ? strtoul(argv[1], &end, 0) : 0ul;
+    if (argc != 2 || end == argv[1] || *end != '\0' || n == 0ul || n > DEV_APP_FW_MAX_BYTES)
+      vcp("?? usage: fwcrc <bytes> (1..%lu)\r\n", (unsigned long)DEV_APP_FW_MAX_BYTES);
+    else
+      vcp("#FWCRC len=%lu crc=%08lx\r\n", n,
+          (unsigned long)prof_store_crc32(0u, (const uint8_t*)FLASH_BASE, (size_t)n));
   }
   else vcp("?? unknown command '%s' (try help)\r\n", c);
 }

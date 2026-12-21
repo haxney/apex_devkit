@@ -10,7 +10,10 @@ Steps (each prints PASS / FAIL / WARN / SKIP; a summary closes the run):
 
   1. flash      the reference-device firmware over the ROM bootloader; it
                 asks you to jumper BOOT0 (CN7 pin 5 to pin 7) and press
-                RESET, then to remove the jumper and press RESET again
+                RESET, then to remove the jumper and press RESET again.
+                Skipped when the board already runs this build: its `fwcrc`
+                CRC of program flash matches the image's (--force-flash
+                flashes anyway)
   2. board      the firmware answers on the VCP as an H533 reference device
                 (rebooted, so every run starts from a fresh device state)
   3. uart       the APEX link comes up (host TX -> device RX and back); if
@@ -27,7 +30,8 @@ Steps (each prints PASS / FAIL / WARN / SKIP; a summary closes the run):
   8. erase      the flight log is erased and recording paused until the next
                 power-up, so the board ships empty (only when nothing failed)
 
-Options: --no-flash (board already flashed), --skip pins,analog,walk (lines
+Options: --no-flash (never flash), --force-flash (flash even when this
+build is already on the board), --skip pins,analog,walk (lines
 this board does not have), --port / --host-port (if ports are not found).
 
 Exit status: 0 nothing failed, 1 a check failed, 2 usage / no boards.
@@ -40,6 +44,7 @@ import os
 import re
 import sys
 import time
+import zlib
 from typing import List, Optional, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -163,6 +168,25 @@ def diagnose_analog(reads) -> Tuple[str, str]:
     return FAIL, f"{text}: does not track the host (bad joint, or wired to the wrong pin)"
 
 
+def flash_verdict(image: bytes, reply: str) -> Tuple[bool, str]:
+    """Is `image` already the board's firmware? `reply` is what the board's
+    REPL answered to `fwcrc <len(image)>` ("" if nothing). Anything but a
+    matching CRC means flash: no answer, the ROM bootloader, firmware older
+    than the command, or another build."""
+    want = zlib.crc32(image) & 0xFFFFFFFF
+    m = re.search(r"#FWCRC len=(\d+) crc=([0-9a-fA-F]{8})", reply)
+    if m and int(m.group(1)) == len(image):
+        got = int(m.group(2), 16)
+        if got == want:
+            return True, f"already runs this build (CRC-32 {want:08x} over {len(image)} bytes)"
+        return False, f"runs another build (CRC-32 {got:08x}, image {want:08x})"
+    if "unknown command 'fwcrc'" in reply:
+        return False, "runs older firmware (no `fwcrc` command)"
+    if "apex>" in reply or "??" in reply:
+        return False, "its firmware did not report a flash CRC"
+    return False, "no answer from a reference-device REPL"
+
+
 def diagnose_host_dac(board: Optional[str], aout_line: str) -> Tuple[Optional[str], str]:
     """Whether the host emulator's motor-current DAC reaches a header pin.
 
@@ -259,6 +283,14 @@ class Bringup:
             self.report("flash", FAIL, "no firmware image (build //reference_device:reference_device_h533_bin)")
             return False
         image = open(image_path, "rb").read()
+        if self.args.force_flash:
+            print("    --force-flash: flashing without checking the board's build", flush=True)
+        else:
+            same, why = flash_verdict(image, self.probe_fwcrc(port, len(image)))
+            print(f"    the board {why}", flush=True)
+            if same:
+                self.report("flash", SKIP, why)
+                return True
         self.ask("Put the BOOT0 jumper on the NEW board (CN7 pin 5 to CN7 pin 7), then press its RESET.")
         for attempt in range(3):
             try:
@@ -273,6 +305,25 @@ class Bringup:
         self.report("flash", PASS, f"{len(image)} bytes written and read back")
         self.ask("Remove the BOOT0 jumper, then press RESET.")
         return True
+
+    def probe_fwcrc(self, port: str, length: int) -> str:
+        """The board's answer to `fwcrc <length>`, or "" when its port cannot
+        be opened; a board in the bootloader or unflashed answers nothing."""
+        try:
+            dev = Repl(port)
+        except (OSError, serial.SerialException) as e:
+            print(f"    cannot open {port}: {e}", flush=True)
+            return ""
+        try:
+            dev.cmd("", until=r"apex>", timeout=1.0)  # flush a half-typed line
+            out = ""
+            for _ in range(2):  # resent if a byte was lost on the way
+                out = dev.cmd(f"fwcrc {length}", until=r"#FWCRC[^\n]*\n|\?\?[^\n]*\n", timeout=1.5)
+                if "#FWCRC" in out or "??" in out:
+                    break
+            return out
+        finally:
+            dev.close()
 
     # -- 2. board ------------------------------------------------------------
 
@@ -532,6 +583,8 @@ def main(argv=None) -> int:
     ap.add_argument("--port", help="the new board's ST-Link VCP (default: the one that is not the host)")
     ap.add_argument("--host-port", help="the host emulator's VCP (default: the one answering as host)")
     ap.add_argument("--no-flash", action="store_true", help="the board already runs the reference device")
+    ap.add_argument("--force-flash", action="store_true",
+                    help="flash even when the board already runs this build")
     ap.add_argument("--image", help="firmware .bin to flash (default: the H533 reference device)")
     ap.add_argument("--skip", default="", help="comma list of checks to leave out: pins, analog, walk")
     ap.add_argument("--walk-tries", type=int, default=2, help="attempts at the walk (default %(default)s)")
@@ -542,6 +595,8 @@ def main(argv=None) -> int:
                          "bootloader, or with --no-flash)")
     args = ap.parse_args(argv)
     serial_link.resolve_relative_paths(args, ("out_dir", "image"))
+    if args.no_flash and args.force_flash:
+        ap.error("--no-flash and --force-flash contradict each other")
     args.skip = {s.strip() for s in args.skip.split(",") if s.strip()}
     unknown = args.skip - {"pins", "analog", "walk"}
     if unknown:

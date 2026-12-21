@@ -82,7 +82,9 @@ It finds the two boards (the host emulator answers as the host; the other
 ST-Link is the new board), then:
 
 1. **flash**: walks you through the BOOT0 jumper and RESET, flashes the
-   reference device over the bootloader and reads it back;
+   reference device over the bootloader and reads it back. Skipped, with no
+   jumper, when the board already runs this build: the tool asks its REPL
+   for `fwcrc <image length>` and compares the CRC with the image's;
 2. **board**: the firmware answers as an H533 reference device;
 3. **uart**: the APEX link comes up. If not, it says which direction is
    silent, or that TX/RX are reversed;
@@ -103,7 +105,8 @@ ST-Link is the new board), then:
 
 Each step prints PASS / FAIL / WARN / SKIP, and a summary closes the run
 (exit 0 = nothing failed). Walk reports go in `logdump/bringup/`. Options:
-`--no-flash` (already flashed), `--skip pins,analog,walk` (lines this board
+`--no-flash` (never flash), `--force-flash` (flash even when the build
+matches), `--skip pins,analog,walk` (lines this board
 does not have), `--port` / `--host-port` if the boards are not found.
 
 Both boards share the `App/` layer; only the BSP differs (`Core/` for the G0,
@@ -160,6 +163,7 @@ prof [list|show|save|load|use|boot|del|wipe]   saved profiles in flash (see Save
 reboot                        MCU reset (back to the power-up profile)
 diag [on|off]                 link counters: one-shot, or a 1 Hz print
 mon <on|off|status>           machine-readable records for the PC dashboard
+fwcrc <bytes>                 #FWCRC len=<bytes> crc=<CRC-32 of program flash from 0x08000000>
 flog [status|on|off|dump|erase|fill <KB>]   flight log in flash (H533 only; see Flight log)
 ```
 
