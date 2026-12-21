@@ -126,12 +126,23 @@ original target of this firmware.
 | Motor-current analog | PA4 (A2) | PB1 (A2 = morpho CN7-32) | ADC input; optional. PA4 is on no header of the H533RE (UM3121 Table 17) |
 | LED | PA5 | PA5 | activation-state indicator |
 | User button B1 | PC13 (active-low) | PC13 (active-high) | hardware trigger; reloads when EXHAUSTED / FAULT |
+| UART swap jumper | — | PC6 (morpho CN10-19, beside GND on CN10-20; the row level with D9) | input, pull-up; read at power-up. Jumper fitted = TX/RX swapped |
 
 Common ground between the boards. The UART is a **crossover** (D1 → D0 both
 ways). If your cable is straight-through (D0–D0, D1–D1) you do not need to
 rewire it: `uart swap on` swaps TX and RX inside the device's USART. The
 setting is not stored, so send it again after a reset (the dashboard's `--swap`
 does that for you). `diag` shows `apex_rx=0` while the device hears nothing.
+
+On the H533RE a jumper does the same without USB: fit one across CN10 pins 19
+and 20 (PC6 and GND) and the device swaps
+TX and RX at every power-up, logging `swap jumper fitted`. The morpho pins are
+unlabelled: it is the middle row of CN10 (10th of 19, so either end counts),
+level with Arduino D9. The row next to it, level with D8, is PC7 / PB2 and does
+nothing. The board's spare
+jumper is parked on CN12 (GND only). Without the jumper there is no swap.
+`uart swap on|off` still overrides it until the next reset, and `diag` shows
+the result as `swap=`. The G071 build has no swap jumper.
 
 Only the UART pair and ground are required. Without the Pin 3 / Pin 4 wires,
 use the `nogpio` preset; the analog line is only displayed.

@@ -246,6 +246,32 @@ bool dev_app_pin_level(uint8_t pin)
   return false;
 }
 
+/* The swap jumper's pin as read now: 1 = fitted (low), 0 = not fitted, -1 =
+ * this board has no swap jumper. For `diag`; boot uses swap_strap_fitted(). */
+int dev_app_swap_jumper(void)
+{
+#ifdef APEX_SWAP_STRAP_GPIO_PIN
+  return HAL_GPIO_ReadPin(APEX_SWAP_STRAP_GPIO_PORT, APEX_SWAP_STRAP_GPIO_PIN) == GPIO_PIN_RESET ? 1 : 0;
+#else
+  return -1;
+#endif
+}
+
+/* True when the board has a swap strap and its jumper is fitted (reads low).
+ * Three reads must agree, so a floating or bouncing pin does not swap. */
+static bool swap_strap_fitted(void)
+{
+#ifdef APEX_SWAP_STRAP_GPIO_PIN
+  for (int i = 0; i < 3; i++) {
+    if (HAL_GPIO_ReadPin(APEX_SWAP_STRAP_GPIO_PORT, APEX_SWAP_STRAP_GPIO_PIN) != GPIO_PIN_RESET) return false;
+    HAL_Delay(1);
+  }
+  return true;
+#else
+  return false; /* this board has no swap strap */
+#endif
+}
+
 /* Re-initialise USART1 with or without the TX/RX pin swap; restart the RX ring. */
 bool dev_app_uart_swap(bool on)
 {
@@ -491,6 +517,12 @@ void apex_dev_app_init(void)
   s_rx_head = s_rx_tail = 0;
   HAL_UARTEx_ReceiveToIdle_DMA(&huart1, s_rx, RX_RING_LEN);
   __HAL_DMA_DISABLE_IT(huart1.hdmarx, DMA_IT_HT);
+
+  if (swap_strap_fitted()) {
+    bool ok = dev_app_uart_swap(true);
+    dev_log("swap jumper fitted (CN10-19/20): APEX UART TX/RX %s",
+            ok ? "swapped" : "swap FAILED");
+  }
 }
 
 void apex_dev_app_tick(void)

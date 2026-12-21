@@ -343,6 +343,7 @@ static void print_help(void)
   vcp_puts("  rearm                         fresh activation state, same profile (re-enumerates)\r\n"
       "  reenum                        announce RESET_REQUEST; state survives\r\n");
   vcp_puts("  uart swap <on|off>            swap the APEX UART TX/RX pins (straight-through cable)\r\n");
+  vcp_puts("                                (H533: or a jumper on CN10-19/20 at power-up)\r\n");
   vcp_puts("  txmute <on|off>               test hook: stop transmitting on the APEX UART\r\n"
       "  ackdrop <n>                   test hook: drop the next n activation ACKs\r\n");
   vcp_puts("  mass [<g> [live]]             show / set the DEVICE_INFO mass (1..65535 g);\r\n"
@@ -371,6 +372,8 @@ static void print_diag(void)
       (unsigned long)g_apex_rx_errs, (unsigned long)g_apex_tx_total,
       (unsigned long)g_apex_tx_fail, dev_app_uart_swapped() ? 1u : 0u, g_adc_mv,
       adc_ready() ? "ok" : "off");
+  int j = dev_app_swap_jumper();
+  if (j >= 0) vcp("[diag] swap jumper (CN10-19/20) %s now\r\n", j ? "fitted" : "not fitted");
 }
 
 static void print_status(void)

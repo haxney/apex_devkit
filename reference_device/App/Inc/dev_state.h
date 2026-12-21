@@ -84,6 +84,8 @@ bool dev_app_pin_level(uint8_t pin);
 /* Swap the APEX UART's TX/RX pins in the USART (for a straight-through cable). */
 bool dev_app_uart_swap(bool on);
 bool dev_app_uart_swapped(void);
+/* Swap jumper as read now: 1 fitted, 0 not fitted, -1 no jumper on this board. */
+int dev_app_swap_jumper(void);
 const char* dev_act_state_name(apex_activation_state_t s);
 
 /* ------------------------------------------------------------------ */

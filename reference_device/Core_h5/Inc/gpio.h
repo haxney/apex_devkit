@@ -28,6 +28,13 @@ extern "C" {
 #define APEX_GPIO_PIN4_PORT GPIOB
 #define APEX_GPIO_PIN4_PIN  GPIO_PIN_5
 
+/* UART swap strap: PC6 = ST morpho CN10 pin 19, beside GND on pin 20
+ * (UM3121 Table 17). Input with pull-up, read once at power-up: a jumper
+ * across CN10-19/20 pulls it low and swaps the APEX UART's TX/RX, for a
+ * straight-through cable. No jumper = no swap. */
+#define APEX_SWAP_STRAP_GPIO_PORT GPIOC
+#define APEX_SWAP_STRAP_GPIO_PIN  GPIO_PIN_6
+
 /* APEX connector Pin 1 (motor-current analog line) is read on ADC1_INP18
  * (PB1 = Arduino A2 = ST morpho CN7 pin 32); see adc.h. */
 

@@ -37,6 +37,13 @@ void MX_GPIO_Init(void)
   GPIO_InitStruct.Pull = GPIO_PULLDOWN;
   HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
 
+  /* PC6 (CN10-19) — UART swap strap, pull-up; a jumper to CN10-20 (GND)
+   * reads low. */
+  GPIO_InitStruct.Pin = APEX_SWAP_STRAP_GPIO_PIN;
+  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
+  HAL_GPIO_Init(APEX_SWAP_STRAP_GPIO_PORT, &GPIO_InitStruct);
+
   /* B1 (PC13) — input, rising-edge interrupt (board has an external
    * pull-down; pressed = high). */
   GPIO_InitStruct.Pin = APEX_BUTTON_GPIO_PIN;
