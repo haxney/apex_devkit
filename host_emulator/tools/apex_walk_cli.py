@@ -31,7 +31,7 @@ def fmt(e) -> str:
     return f"{ts}  {ARROWS.get(e.kind, '   ')}  {body}"
 
 
-def main() -> int:
+def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="run one conformance-walk profile against the host emulator")
     ap.add_argument("profile", help="profile path, or a stem found in the walks directories")
     add_link_args(ap)
@@ -47,7 +47,7 @@ def main() -> int:
                          "(a directory = its newest .log; sends are not delivered)")
     ap.add_argument("--speed", type=float, default=1.0,
                     help="replay speed multiplier (waits run on real time, so keep 1.0 for timing checks)")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
     resolve_relative_paths(args, ("log", "log_dir", "walks_dir", "replay", "report"))
 
     dirs = [*args.walks_dir, default_walks_dir()]

@@ -56,6 +56,56 @@ With two ST-Links attached, add `sn=<serial>` to pick the board
 (`mode=UR`) and finish with `-rst`; see the hot-plug note in the
 [host emulator README](../host_emulator/README.md#nucleo-h533re-variant).
 
+### Without probe software (ROM bootloader)
+
+Where no SWD programmer works (probe-rs and CubeProgrammer both fail on some
+Macs), flash the H533 through its built-in bootloader over the ST-Link's
+serial port: jumper CN7 pin 5 (VDD) to CN7 pin 7 (BOOT0), press RESET, then
+
+```sh
+bazel run //reference_device/tools:stm32_uart_flash -- --port /dev/cu.usbmodemXXXX
+```
+
+and remove the jumper and press RESET. It erases bank 1 only, so the flight
+log in bank 2 survives a reflash.
+
+### Bring-up of a new board
+
+Plug the new H533 in beside the host emulator, wire its APEX connector, and
+run one command:
+
+```sh
+bazel run //reference_device/tools:apex_bringup
+```
+
+It finds the two boards (the host emulator answers as the host; the other
+ST-Link is the new board), then:
+
+1. **flash**: walks you through the BOOT0 jumper and RESET, flashes the
+   reference device over the bootloader and reads it back;
+2. **board**: the firmware answers as an H533 reference device;
+3. **uart**: the APEX link comes up. If not, it says which direction is
+   silent, or that TX/RX are reversed;
+4. **pins**: the host drives Pin 3 and Pin 4 high and low, one at a time and
+   together, and the device must read each. Open, stuck-high, crossed and
+   shorted lines are named;
+5. **analog**: the host's motor-current DAC at 500 and 2000 mV, read by the
+   device's ADC on A2. Wire it from host D13 on an H533 host (host A2 on a
+   G071/G491). An H533 host still running firmware that drives PA4 (on no
+   header of that board) is reported as out of date rather than blamed on the
+   payload;
+6. **walk**: the host emulator's `example_conformance` walk, about a minute
+   (tried twice: a pass on the second try is a warning);
+7. **flight log**: the walk was recorded; it is dumped, CRC-checked and decoded;
+8. **erase**: the flight log is emptied and recording paused until the next
+   power-up, so the board ships with an empty log. Skipped if anything
+   failed, so the log is there to look at.
+
+Each step prints PASS / FAIL / WARN / SKIP, and a summary closes the run
+(exit 0 = nothing failed). Walk reports go in `logdump/bringup/`. Options:
+`--no-flash` (already flashed), `--skip pins,analog,walk` (lines this board
+does not have), `--port` / `--host-port` if the boards are not found.
+
 Both boards share the `App/` layer; only the BSP differs (`Core/` for the G0,
 `Core_h5/` for the H5). The H533 build has been run on hardware against an H533
 host emulator. The G071 build compiles from the same `App/` sources and is the

@@ -76,6 +76,15 @@ py_binary(
     deps = [":apex_walk_lib"],
 )
 
+# The same runner as a library (main(argv)), for tools that run a walk as one
+# step of a longer job (//reference_device/tools:apex_bringup).
+py_library(
+    name = "apex_walk_cli_lib",
+    srcs = ["apex_walk_cli.py"],
+    imports = ["."],
+    deps = [":apex_walk_lib"],
+)
+
 py_test(
     name = "test_apex_walk",
     size = "small",

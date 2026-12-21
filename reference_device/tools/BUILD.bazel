@@ -98,6 +98,52 @@ cc_binary(
     copts = ["-Ireference_device/App/Inc"],
 )
 
+# Flash a board through the STM32 ROM bootloader over its ST-Link VCP (no probe
+# software; BOOT0 jumper). Default image: the H533 reference device.
+py_library(
+    name = "stm32_uart_flash_lib",
+    srcs = ["stm32_uart_flash.py"],
+    data = ["//reference_device:reference_device_h533_bin"],
+    imports = ["."],
+    deps = ["@pypi_apex_devkit//pyserial:pkg"],
+)
+
+py_binary(
+    name = "stm32_uart_flash",
+    srcs = ["stm32_uart_flash.py"],
+    main = "stm32_uart_flash.py",
+    deps = [":stm32_uart_flash_lib"],
+)
+
+# Bring up a new payload board: flash, connector checks against the host
+# emulator, conformance walk, flight-log check, then empty the log.
+py_library(
+    name = "apex_bringup_lib",
+    srcs = ["apex_bringup.py"],
+    imports = ["."],
+    deps = [
+        ":flight_log_lib",
+        ":stm32_uart_flash_lib",
+        "//host_emulator/tools:apex_host_tools",
+        "//host_emulator/tools:apex_walk_cli_lib",
+    ],
+)
+
+py_binary(
+    name = "apex_bringup",
+    srcs = ["apex_bringup.py"],
+    main = "apex_bringup.py",
+    deps = [":apex_bringup_lib"],
+)
+
+# The bring-up's connector diagnosis (open, stuck, crossed, shorted lines).
+py_test(
+    name = "test_apex_bringup",
+    size = "small",
+    srcs = ["test_apex_bringup.py"],
+    deps = [":apex_bringup_lib"],
+)
+
 # Flight log: decode the flash log the H533 reference device keeps when it
 # flies with no PC attached (App/Src/dev_flog.c), and read it off the board.
 py_library(

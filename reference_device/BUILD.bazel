@@ -137,6 +137,7 @@ genrule(
     outs = [_HEX_RELEASE_NAME_H5 + ".bin"],
     tools = ["@armclang_toolchains//:objcopy"],
     cmd = "$(execpath @armclang_toolchains//:objcopy) -O binary $< $@",
+    visibility = ["//reference_device/tools:__pkg__"],
 )
 
 genrule(
