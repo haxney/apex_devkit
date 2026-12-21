@@ -123,9 +123,12 @@ static void put_bytes(void* user, const uint8_t* p, size_t n)
   }
 }
 
+/* No FLASH_SIZE check: that macro reads the factory flash-size word at
+ * 0x08FFF80C, and on the H5 that read hard-faults while ICACHE is enabled
+ * (it hung this init on the first board). The build targets the 512 KB
+ * STM32H533RE, so bank 2 is where FLOG_BASE says. */
 static const char* check_layout(void)
 {
-  if (FLASH_SIZE != 0x80000u) return "flash is not 512 KB";
   if (READ_BIT(FLASH->OPTSR_CUR, FLASH_OPTSR_SWAP_BANK) != 0u) return "flash banks are swapped";
   uint32_t image_end = (uint32_t)&_sidata + ((uint32_t)&_edata - (uint32_t)&_sdata);
   if (image_end > FLOG_BASE) return "firmware image reaches into bank 2";

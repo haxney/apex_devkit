@@ -29,10 +29,54 @@ void NMI_Handler(void)
   }
 }
 
-void HardFault_Handler(void)
+/* HardFault: print where it happened on the VCP (USART2, polled), then hang.
+ * The debug probe can't attach from every PC, so this is often the only way
+ * to see a fault. MemManage/BusFault/UsageFault are not enabled and escalate
+ * here. */
+static void fault_puts(const char *s)
 {
+  while (*s) {
+    while ((USART2->ISR & USART_ISR_TXE_TXFNF) == 0u) {
+    }
+    USART2->TDR = (uint8_t)*s++;
+  }
+}
+
+static void fault_hex(const char *name, uint32_t v)
+{
+  char b[11] = "0x00000000";
+  for (int i = 0; i < 8; i++) {
+    b[9 - i] = "0123456789abcdef"[v & 15u];
+    v >>= 4;
+  }
+  fault_puts(name);
+  fault_puts(b);
+}
+
+__attribute__((used)) void fault_dump(const uint32_t *frame, uint32_t exc_return)
+{
+  fault_puts("\r\n*** HARDFAULT");
+  fault_hex(" pc=", frame[6]);
+  fault_hex(" lr=", frame[5]);
+  fault_hex(" cfsr=", SCB->CFSR);
+  fault_hex(" hfsr=", SCB->HFSR);
+  fault_hex(" bfar=", SCB->BFAR);
+  fault_hex(" mmfar=", SCB->MMFAR);
+  fault_hex(" exc_ret=", exc_return);
+  fault_puts("\r\n");
   while (1) {
   }
+}
+
+__attribute__((naked)) void HardFault_Handler(void)
+{
+  __asm volatile(
+      "tst lr, #4\n"
+      "ite eq\n"
+      "mrseq r0, msp\n"
+      "mrsne r0, psp\n"
+      "mov r1, lr\n"
+      "b fault_dump\n");
 }
 
 void MemManage_Handler(void)
