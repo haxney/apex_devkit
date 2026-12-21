@@ -70,7 +70,7 @@ original target of this firmware.
 | REPL + log | PA2 / PA3 | PA2 / PA3 | ST-Link VCP (USART2, 115200 8N1), on-board |
 | Connector Pin 3 | PB3 (D3) | PB3 (D3) | input, pull-down; the host drives it |
 | Connector Pin 4 | PB5 (D4) | PB5 (D4) | input, pull-down; the host drives it |
-| Motor-current analog | PA4 (A2) | PA4 (morpho CN7-32) | ADC input; optional |
+| Motor-current analog | PA4 (A2) | PB1 (A2 = morpho CN7-32) | ADC input; optional. PA4 is on no header of the H533RE (UM3121 Table 17) |
 | LED | PA5 | PA5 | activation-state indicator |
 | User button B1 | PC13 (active-low) | PC13 (active-high) | hardware trigger; reloads when EXHAUSTED / FAULT |
 

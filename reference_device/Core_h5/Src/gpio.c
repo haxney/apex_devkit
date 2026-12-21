@@ -8,7 +8,7 @@
  *   PB5   — APEX connector Pin 4 (input, pull-down, Arduino D4) — host drives it
  *   PB14/PB15 — USART1 (APEX UART, Arduino D1/D0; configured in usart.c)
  *   PA2/PA3   — USART2 (ST-Link VCP REPL + log; configured in usart.c)
- *   PA4   — ADC1_INP18, motor-current analog input (configured in adc.c)
+ *   PB1   — ADC1_INP5, motor-current analog input (configured in adc.c)
  *
  * Copyright (c) 2026 Neros Technologies. MIT License — see LICENSE.
  */

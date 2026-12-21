@@ -1,5 +1,5 @@
 /* gpio.h — pin map for the APEX reference device on NUCLEO-H533RE. Arduino
- * header positions match the G071 build; PA4 (ADC) is on the morpho header.
+ * header positions match the G071 build; PB1 (ADC) is Arduino A2.
  *
  * Copyright (c) 2026 Neros Technologies. MIT License — see LICENSE.
  */
@@ -29,7 +29,7 @@ extern "C" {
 #define APEX_GPIO_PIN4_PIN  GPIO_PIN_5
 
 /* APEX connector Pin 1 (motor-current analog line) is read on ADC1_INP18
- * (PA4 = ST morpho CN7 pin 32); see adc.h. */
+ * (PB1 = Arduino A2 = ST morpho CN7 pin 32); see adc.h. */
 
 void MX_GPIO_Init(void);
 

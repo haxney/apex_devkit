@@ -1,6 +1,8 @@
 /*
- * adc.c — ADC1 channel 18 (PA4, morpho CN7 pin 32): the APEX connector Pin-1
- * motor-current line. Polled, 12-bit, kernel clock HSI/4. If init fails the
+ * adc.c — ADC1 channel 5 (PB1: Arduino A2 and morpho CN7 pin 32 on the
+ * NUCLEO-H533RE, per UM3121 Tables 16-17): the APEX connector Pin-1
+ * motor-current line. PA4 is not on any header of this board.
+ * Polled, 12-bit, kernel clock HSI/4. If init fails the
  * device still runs and adc_read_mv() returns false.
  *
  * Copyright (c) 2026 Neros Technologies. MIT License — see LICENSE.
@@ -34,7 +36,7 @@ void MX_ADC1_Init(void)
     return; /* leave s_adc_ok false; device still runs */
   }
 
-  sConfig.Channel = ADC_CHANNEL_18; /* PA4 = ADC1_INP18 */
+  sConfig.Channel = ADC_CHANNEL_5; /* PB1 = ADC12_INP5 */
   sConfig.Rank = ADC_REGULAR_RANK_1;
   sConfig.SamplingTime = ADC_SAMPLETIME_92CYCLES_5;
   sConfig.SingleDiff = ADC_SINGLE_ENDED;
@@ -63,12 +65,12 @@ void HAL_ADC_MspInit(ADC_HandleTypeDef *adcHandle)
       return; /* no kernel clock: calibration times out and the ADC stays off */
     }
     __HAL_RCC_ADC_CLK_ENABLE();
-    __HAL_RCC_GPIOA_CLK_ENABLE();
-    /* PA4 ------> ADC1_INP18 */
-    GPIO_InitStruct.Pin = GPIO_PIN_4;
+    __HAL_RCC_GPIOB_CLK_ENABLE();
+    /* PB1 ------> ADC1_INP5 */
+    GPIO_InitStruct.Pin = GPIO_PIN_1;
     GPIO_InitStruct.Mode = GPIO_MODE_ANALOG;
     GPIO_InitStruct.Pull = GPIO_NOPULL;
-    HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
+    HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
   }
 }
 

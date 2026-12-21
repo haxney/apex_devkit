@@ -32,7 +32,7 @@ int main(void)
   MX_DMA_Init();
   MX_USART1_UART_Init(); /* APEX link to the host */
   MX_USART2_UART_Init(); /* ST-Link VCP — REPL + log */
-  MX_ADC1_Init();        /* motor-current analog read (PA4 / morpho CN7-32) */
+  MX_ADC1_Init();        /* motor-current analog read (PB1 / Arduino A2) */
 
   apex_dev_app_init();
 

@@ -1,5 +1,5 @@
-/* adc.h — ADC1 on PA4 (ADC1_INP18, ST morpho CN7 pin 32): the APEX connector
- * Pin-1 motor-current analog input (driven by the host's DAC1_OUT1 on PA4).
+/* adc.h — ADC1 on PB1 (ADC12_INP5; Arduino A2 = ST morpho CN7 pin 32 on the
+ * NUCLEO-H533RE): the APEX connector Pin-1 motor-current analog input.
  *
  * Copyright (c) 2026 Neros Technologies. MIT License — see LICENSE.
  */
@@ -21,7 +21,7 @@ void MX_ADC1_Init(void);
 /* True once the ADC initialised + calibrated OK. */
 bool adc_ready(void);
 
-/* One-shot polled read of PA4, converted to millivolts (0..3300). Returns
+/* One-shot polled read of PB1, converted to millivolts (0..3300). Returns
  * false if the ADC isn't ready or the conversion times out. */
 bool adc_read_mv(uint16_t *mv_out);
 
