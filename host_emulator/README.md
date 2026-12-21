@@ -77,9 +77,9 @@ bazel build //host_emulator:host_emulator_h533       # .hex  (NUCLEO-H533RE)
 bazel build //host_emulator:host_emulator_h533_bin   # .bin
 ```
 
-**The Arduino-header landing is the same (D0/D1 UART, D3/D4 Pin 3/4, D13 LED),
-but the MCU pins behind D0/D1 and the DAC pin differ — see the wiring table
-below.** Verified on hardware: 240 MHz boot, VCP REPL, monitor mode
+**The Arduino-header landing is the same for D0/D1 (UART) and D3/D4 (Pin 3/4),
+but the MCU pins behind D0/D1 differ, and the motor-current DAC is on D13 (PA5),
+which replaces the LED heartbeat — see the wiring table below.** Verified on hardware: 240 MHz boot, VCP REPL, monitor mode
 (`#MON on board=H533`), GPDMA RX rings, DAC and GPIO commands, and the full
 `example_conformance` walk against an H533 reference device
 (`//reference_device:reference_device_h533`).
@@ -130,12 +130,15 @@ analog output — wire **PA4 → device analog input** directly (no RC filter):
 | REPL + log                  | PA2 / PA3  | ST-Link VCP (USART2, 115200 8N1) — on-board        |
 | Connector Pin 3 drive       | PB3 (D3)   | output → device Pin-3 input                        |
 | Connector Pin 4 drive       | PB5 (D4)   | output → device Pin-4 input                        |
-| Motor-current analog (Pin 1)| PA4        | **DAC1_OUT1** — on ST morpho **CN7 pin 32**, not A2 (A2 is PB1 on this board) |
-| LED (heartbeat)             | PA5        | on-board LD2 (green)                               |
+| Motor-current analog (Pin 1)| PA5 (D13)  | **DAC1_OUT2** — Arduino **D13** (labelled SCK/D13), also ST morpho CN10 pin 11 → device analog in |
+| LED                         | PA5        | none: LD2 shares PA5 with the DAC and glows with the motor-current level (remove SB6 to disconnect it) |
 | User button                 | PC13       | on-board B1 (**active-high** on this board) — kicks off `run` |
 
-Same Arduino D0/D1/D3/D4/D13 landing as the G0/G4 boards, so a rig cabled by
-header label carries over; only the analog line moves to the morpho header.
+Same Arduino D0/D1/D3/D4 landing as the G0/G4 boards. The analog line is the
+exception: the G0/G4 DAC pin, PA4, is not routed to any header of the
+NUCLEO-H533RE (UM3121 Table 17), and A0–A5 (and the morpho pins beside them:
+PA0, PA1, PB1, PB0, PC1, PC0) have no DAC. The only DAC pin on a header is PA5,
+so wire **host D13 → device analog input**.
 
 ### Clock note
 

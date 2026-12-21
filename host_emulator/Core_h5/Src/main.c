@@ -34,7 +34,7 @@ int main(void)
   MX_DMA_Init();
   MX_USART1_UART_Init(); /* APEX link to the device under test */
   MX_USART2_UART_Init(); /* ST-Link VCP — REPL + log */
-  MX_DAC1_Init();        /* motor-current analog line (PA4 / morpho CN7-32) */
+  MX_DAC1_Init();        /* motor-current analog line (PA5 / Arduino D13) */
 
   apex_host_app_init();
 

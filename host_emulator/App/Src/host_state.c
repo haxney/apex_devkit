@@ -58,7 +58,7 @@ bool s_airframe;
 bool s_hb = true;
 uint8_t s_warn;
 
-/* Analog motor-current line (DAC1_OUT1, PA4). */
+/* Analog motor-current line (board DAC; see dac.h). */
 bool s_aout_manual;
 uint16_t s_aout_manual_count;
 uint16_t s_power_w;

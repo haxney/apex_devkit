@@ -80,7 +80,7 @@ static void update_aout(void)
     /* Auto: current-sense line follows the emulated power draw. */
     count = (uint16_t)((uint32_t)aout_model_mv() * AOUT_FULL_COUNT / AOUT_VREF_MV);
   }
-  HAL_DAC_SetValue(&hdac1, DAC_CHANNEL_1, DAC_ALIGN_12B_R, count);
+  HAL_DAC_SetValue(&hdac1, APEX_AOUT_DAC_CHANNEL, DAC_ALIGN_12B_R, count);
 }
 
 uint16_t aout_count_to_mv(uint16_t count)

@@ -13,6 +13,10 @@ extern "C" {
 
 extern DAC_HandleTypeDef hdac1;
 
+/* DAC channel that drives the motor-current line (DAC1_OUT1 = PA4). */
+#define APEX_AOUT_DAC_CHANNEL DAC_CHANNEL_1
+#define APEX_AOUT_PIN_NAME    "DAC1_OUT1 PA4"
+
 void MX_DAC1_Init(void);
 
 #ifdef __cplusplus

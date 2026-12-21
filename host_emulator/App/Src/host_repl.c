@@ -8,6 +8,7 @@
 
 #include <string.h>
 
+#include "dac.h" /* APEX_AOUT_PIN_NAME */
 #include "main.h"
 #include "usart.h"
 
@@ -86,7 +87,7 @@ static void print_help(void)
   vcp("  flight <unknown|standby|gnd|flying|fault>   raw HOST_STATE\r\n"
       "  gpio <3|4> <0|1>           manually drive a connector line\r\n");
   vcp("  aout <mV> | aout raw <code> | aout auto   motor-current line\r\n"
-      "                             (DAC1_OUT1 PA4, 0.3V+0.5mV/W; 'dac' alias)\r\n");
+      "                             (" APEX_AOUT_PIN_NAME ", 0.3V+0.5mV/W; 'dac' alias)\r\n");
   vcp("  start <dev> <idx>          send START_PRECONDITION\r\n"
       "  enable <dev> | disable <dev> | trigger <dev>\r\n");
   vcp("  display <dev> [chars] [banners]   send HOST_DISPLAY_INFO (OSD real estate)\r\n"
@@ -191,7 +192,7 @@ static void print_status(void)
   vcp("power: %u W (takeoff >= %u W -> %s)\r\n",
       s_power_w, TAKEOFF_POWER_W,
       (s_power_w >= TAKEOFF_POWER_W) ? "ABOVE" : "below");
-  vcp("aout: %s %umV (PA4 DAC, sense model 0.3V + 0.5mV/W)  gpio: Pin3=%s Pin4=%s\r\n",
+  vcp("aout: %s %umV (" APEX_AOUT_PIN_NAME ", sense model 0.3V + 0.5mV/W)  gpio: Pin3=%s Pin4=%s\r\n",
       s_aout_manual ? "manual" : "auto",
       mv,
       s_gpio_manual[0] ? (s_gpio_manual_level[0] ? "1*" : "0*") : "auto",

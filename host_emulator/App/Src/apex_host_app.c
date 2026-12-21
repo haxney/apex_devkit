@@ -32,8 +32,9 @@
  * Outputs that emulate the airframe wiring:
  *   - Connector Pin 3 / Pin 4 discrete lines (push-pull). Asserted while a
  *     GPIO-backed precondition's host-condition holds.
- *   - Connector Pin 1 motor-current analog line: DAC1_OUT1 (PA4), a real
- *     hardware DAC, 0..3.3 V, tracking throttle by default.
+ *   - Connector Pin 1 motor-current analog line: a real hardware DAC
+ *     (PA4 on the G0/G4, PA5/D13 on the H533; see dac.h), 0..3.3 V,
+ *     tracking throttle by default.
  *
  * "Host conditions" (the logical flight states this walks through):
  *   PROPS_ON_GROUND     — FC armed, props at idle.
@@ -143,8 +144,8 @@ static void print_banner(void)
 void apex_host_app_init(void)
 {
   /* Motor-current DAC: start at 0 V (motor idle). */
-  HAL_DAC_Start(&hdac1, DAC_CHANNEL_1);
-  HAL_DAC_SetValue(&hdac1, DAC_CHANNEL_1, DAC_ALIGN_12B_R, 0);
+  HAL_DAC_Start(&hdac1, APEX_AOUT_DAC_CHANNEL);
+  HAL_DAC_SetValue(&hdac1, APEX_AOUT_DAC_CHANNEL, DAC_ALIGN_12B_R, 0);
 
   /* Core host. Grant every interface; `airframe on` narrows the set. */
   apex_host_cfg_t hcfg = {0};
@@ -211,8 +212,11 @@ void apex_host_app_tick(void)
     repl_async_end();
   }
 
-  /* LED heartbeat: 1 Hz so we can see the board is alive. */
+#ifdef APEX_LED_GPIO_PORT
+  /* LED heartbeat: 1 Hz so we can see the board is alive. (The H533 build has
+   * no LED: its LD2 pin carries the motor-current DAC.) */
   HAL_GPIO_WritePin(APEX_LED_GPIO_PORT,
                     APEX_LED_GPIO_PIN,
                     ((now_ms / 500u) & 1u) ? GPIO_PIN_SET : GPIO_PIN_RESET);
+#endif
 }

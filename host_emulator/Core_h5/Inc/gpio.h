@@ -1,9 +1,10 @@
 /* gpio.h — pin map for the APEX host emulator on NUCLEO-H533RE.
  *
  * The Arduino-header *landing* is the same as the G071/G491 builds (D0/D1 =
- * APEX UART, D3/D4 = connector Pin 3/Pin 4, D13 = LED), so the App layer is
- * unchanged. The MCU pins behind D0/D1 differ on this board (PB15/PB14 rather
- * than PC5/PC4), and PA4 (the DAC) is on the ST morpho header, not on A2.
+ * APEX UART, D3/D4 = connector Pin 3/Pin 4), so the App layer is unchanged.
+ * The MCU pins behind D0/D1 differ on this board (PB15/PB14 rather than
+ * PC5/PC4). The motor-current DAC is on D13 (PA5) here, not A2: PA4 is not on
+ * any header of this board, so there is no LED heartbeat (LD2 shares PA5).
  *
  * Copyright (c) 2026 Neros Technologies. MIT License — see LICENSE.
  */
@@ -16,9 +17,8 @@ extern "C" {
 
 #include "main.h"
 
-/* On-board LD2 (green) — activity heartbeat. */
-#define APEX_LED_GPIO_PORT GPIOA
-#define APEX_LED_GPIO_PIN  GPIO_PIN_5
+/* No heartbeat LED: LD2 is on PA5, which carries the motor-current DAC on this
+ * board. APEX_LED_GPIO_PORT is left undefined so the App skips the blink. */
 
 /* On-board user button B1. On the NUCLEO-H533RE it is ACTIVE-HIGH (external
  * pull-down; pressed = VDD) — the opposite of the G0/G4 Nucleo-64 boards — so
@@ -34,8 +34,8 @@ extern "C" {
 #define APEX_GPIO_PIN4_PORT GPIOB
 #define APEX_GPIO_PIN4_PIN  GPIO_PIN_5
 
-/* APEX connector Pin 1 (motor-current analog line) is emulated on DAC1_OUT1
- * (PA4 = ST morpho CN7 pin 32); see dac.h. */
+/* APEX connector Pin 1 (motor-current analog line) is emulated on DAC1_OUT2
+ * (PA5 = Arduino D13 = ST morpho CN10 pin 11); see dac.h. */
 
 void MX_GPIO_Init(void);
 

@@ -52,7 +52,8 @@
  */
 #define HOST_APP_MAX_TRACKED 4u
 
-/* Motor-current analog line: DAC1_OUT1 (PA4), 12-bit. Reference is the 3.3 V
+/* Motor-current analog line: the board's DAC (APEX_AOUT_DAC_CHANNEL in dac.h:
+ * PA4 on the G0/G4, PA5/D13 on the H533), 12-bit. Reference is the 3.3 V
  * rail; the DAC code runs 0..4095 for 0..3.3 V. */
 #define AOUT_VREF_MV    3300u
 #define AOUT_FULL_COUNT 4095u
@@ -216,7 +217,7 @@ extern bool s_hb;
 /* HOST_STATE warnings bitfield (`warn <hex>`). */
 extern uint8_t s_warn;
 
-/* Analog motor-current line (DAC1_OUT1, PA4). */
+/* Analog motor-current line (board DAC; see dac.h). */
 extern bool s_aout_manual;           /* true: held at s_aout_manual_count */
 extern uint16_t s_aout_manual_count; /* DAC code 0..AOUT_FULL_COUNT */
 extern uint16_t s_power_w; /* emulated power draw (W); drives the auto current-sense line */

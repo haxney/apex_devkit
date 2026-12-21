@@ -3,7 +3,8 @@
 Emulates an APEX host (drone / flight controller) walking through its flight
 stages, to exercise and check the conformance of payload devices — primarily
 activation-class devices. REPL + verbose log over the ST-Link VCP (USART2);
-APEX link on USART1; motor-current line on the real DAC (DAC1_OUT1 / PA4).
+APEX link on USART1; motor-current line on the real DAC (PA4 on the G0/G4,
+PA5 = D13 on the H533).
 
 Two board targets share the App/ layer:
   //host_emulator:host_emulator       — NUCLEO-G071RB (STM32G0, Cortex-M0+),
