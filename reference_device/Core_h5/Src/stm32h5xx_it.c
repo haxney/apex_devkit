@@ -13,8 +13,18 @@
 
 /* ---- Cortex-M33 core handlers ---- */
 
+/* Double-ECC errors on a flash read raise NMI. The flight log reads its own
+ * flash, where a power cut mid-write can leave such a quad-word: count it
+ * and return, so the reader (dev_flog.c) can skip it. Any other NMI hangs. */
+volatile uint32_t g_flash_eccd;
+
 void NMI_Handler(void)
 {
+  if (__HAL_FLASH_GET_FLAG(FLASH_FLAG_ECCD)) {
+    __HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_ECCD);
+    g_flash_eccd++;
+    return;
+  }
   while (1) {
   }
 }

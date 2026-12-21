@@ -132,6 +132,7 @@ static void on_dev_tx(void *user, const uint8_t *bytes, size_t n)
   else
     g_apex_tx_fail++;
   dev_mon_tx_frame(bytes, n);
+  dev_flog_tx_frame(bytes, n, HAL_GetTick());
 }
 
 static void on_dev_class_rx(void *user, const uint8_t *payload, size_t n)
@@ -314,6 +315,7 @@ static void drain_rx(uint32_t now_ms)
     s_rx_reset_pending = false;
     s_rx_tail = s_rx_head;
     dev_mon_rx_reset();
+    dev_flog_rx_reset(now_ms);
     return;
   }
   uint16_t head = s_rx_head;
@@ -321,12 +323,15 @@ static void drain_rx(uint32_t now_ms)
   g_apex_rx_total += (uint16_t)((head - s_rx_tail + RX_RING_LEN) % RX_RING_LEN);
   if (head > s_rx_tail) {
     dev_mon_rx_bytes(&s_rx[s_rx_tail], (size_t)(head - s_rx_tail));
+    dev_flog_rx_bytes(&s_rx[s_rx_tail], (size_t)(head - s_rx_tail), now_ms);
     apex_device_feed_rx(&g_dev, &s_rx[s_rx_tail], (size_t)(head - s_rx_tail), now_ms);
   } else {
     dev_mon_rx_bytes(&s_rx[s_rx_tail], (size_t)(RX_RING_LEN - s_rx_tail));
+    dev_flog_rx_bytes(&s_rx[s_rx_tail], (size_t)(RX_RING_LEN - s_rx_tail), now_ms);
     apex_device_feed_rx(&g_dev, &s_rx[s_rx_tail], (size_t)(RX_RING_LEN - s_rx_tail), now_ms);
     if (head > 0) {
       dev_mon_rx_bytes(&s_rx[0], (size_t)head);
+      dev_flog_rx_bytes(&s_rx[0], (size_t)head, now_ms);
       apex_device_feed_rx(&g_dev, &s_rx[0], (size_t)head, now_ms);
     }
   }
@@ -451,6 +456,7 @@ static void update_led(uint32_t now_ms)
 void apex_dev_app_init(void)
 {
   dev_repl_init();
+  dev_flog_init();
 
   apex_device_cfg_t dcfg = {0};
   dcfg.device_class = APEX_TRAFFIC_ACTIVATION;
@@ -500,4 +506,5 @@ void apex_dev_app_tick(void)
   apex_device_tick(&g_dev, now_ms);
   apex_activation_device_tick(&g_act, now_ms);
   update_led(now_ms);
+  dev_flog_tick(now_ms);
 }

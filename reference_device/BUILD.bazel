@@ -195,3 +195,14 @@ cc_library(
     strip_include_prefix = _HAL_CONF_H5_DIR,
     visibility = ["//visibility:public"],
 )
+
+# The flight-log encoder on its own (no HAL), for the PC-side test harness
+# //reference_device/tools:flog_enc_host.
+filegroup(
+    name = "flog_enc_srcs",
+    srcs = [
+        "App/Inc/flog_enc.h",
+        "App/Src/flog_enc.c",
+    ],
+    visibility = ["//reference_device/tools:__pkg__"],
+)

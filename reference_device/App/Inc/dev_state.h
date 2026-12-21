@@ -127,6 +127,18 @@ void dev_mon_rx_bytes(const uint8_t* p, size_t n); /* APEX RX tap */
 void dev_mon_tx_frame(const uint8_t* p, size_t n); /* APEX TX tap */
 void dev_mon_rx_reset(void);
 
+/* ------------------------------------------------------------------ */
+/* Flight log (dev_flog.c; NUCLEO-H533RE only, stubs elsewhere)        */
+/* ------------------------------------------------------------------ */
+
+void dev_flog_init(void);
+void dev_flog_tick(uint32_t now_ms);
+void dev_flog_rx_bytes(const uint8_t* p, size_t n, uint32_t now_ms); /* APEX RX tap */
+void dev_flog_rx_reset(uint32_t now_ms);                             /* UART error */
+void dev_flog_tx_frame(const uint8_t* p, size_t n, uint32_t now_ms); /* APEX TX tap */
+void dev_flog_cmd(int argc, char* argv[]);                           /* REPL `flog` */
+void dev_flog_status_line(void);                                     /* for `status` */
+
 #ifdef __cplusplus
 }
 #endif

@@ -5,8 +5,10 @@
 #
 #   bazel run  //reference_device/tools:apex_device_tui -- --port /dev/ttyACM0
 #   bazel run  //reference_device/tools:apex_device_walk -- host_conformance
+#   bazel run  //reference_device/tools:apex_flight_log      # after a flight
 #   bazel test //reference_device/tools:all
 
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
 
 package(default_visibility = ["//visibility:public"])
@@ -72,4 +74,45 @@ py_test(
     srcs = ["test_host_walk.py"],
     data = [":walks"],
     deps = [":apex_device_walk_lib"],
+)
+
+# The firmware's flight-log encoder (App/Src/flog_enc.c), built for the PC so
+# test_flight_log feeds it real captured traffic and decodes the result.
+cc_binary(
+    name = "flog_enc_host",
+    srcs = [
+        "flog_enc_host.c",
+        "//reference_device:flog_enc_srcs",
+    ],
+    copts = ["-Ireference_device/App/Inc"],
+)
+
+# Flight log: decode the flash log the H533 reference device keeps when it
+# flies with no PC attached (App/Src/dev_flog.c), and read it off the board.
+py_library(
+    name = "flight_log_lib",
+    srcs = ["flight_log.py"],
+    imports = ["."],
+)
+
+py_binary(
+    name = "apex_flight_log",
+    srcs = ["apex_flight_log.py"],
+    main = "apex_flight_log.py",
+    deps = [
+        ":flight_log_lib",
+        "//host_emulator/tools:apex_host_tools",
+    ],
+)
+
+# Runs the firmware's own encoder (:flog_enc_host) and decodes what it wrote.
+py_test(
+    name = "test_flight_log",
+    size = "small",
+    srcs = ["test_flight_log.py"],
+    data = [":flog_enc_host"],
+    deps = [
+        ":flight_log_lib",
+        "//host_emulator/tools:apex_host_tools",
+    ],
 )

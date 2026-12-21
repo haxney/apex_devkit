@@ -348,6 +348,8 @@ static void print_help(void)
   vcp_puts("  reboot                        MCU reset (back to the default profile)\r\n"
       "  diag [on|off]                 link counters: one-shot, or a 1 Hz print\r\n");
   vcp_puts("  mon <on|off|status>           machine-readable records for the PC dashboard\r\n");
+  vcp_puts("  flog [status|on|off|dump|erase]   flight log in flash (H533): APEX traffic\r\n"
+      "                                recorded with no PC attached; read it out after landing\r\n");
 }
 
 static void print_diag(void)
@@ -383,6 +385,7 @@ static void print_status(void)
   else vcp("host: no HOST_STATE this session\r\n");
   vcp("profile: %s  mon=%s\r\n", dev_config_dirty() ? "staged edits pending `apply`" : "clean",
       s_mon_on ? "on" : "off");
+  dev_flog_status_line();
 }
 
 static void print_profiles(void)
@@ -666,6 +669,7 @@ static void dispatch_line(char* line)
     vcp("rearmed: fresh activation state; re-enumerating\r\n");
   }
   else if (strcmp(c, "mass") == 0) cmd_mass(argc, argv);
+  else if (strcmp(c, "flog") == 0) dev_flog_cmd(argc, argv);
   else if (strcmp(c, "reenum") == 0)
   {
     if (apex_device_request_reenumeration(&g_dev) == APEX_OK) vcp("ok\r\n");

@@ -28,6 +28,9 @@ You drive it from a **REPL on the ST-Link Virtual COM Port**, or from the
 - Optional **monitor mode** (`mon on`) streams every frame in both directions
   and every device-state change as machine-readable `#` records for the
   dashboard.
+- **Flight log** (NUCLEO-H533RE): records the APEX traffic it sees into flash,
+  so it can fly on a drone with no PC attached and be read out after landing.
+  See [Flight log](#flight-log).
 
 LED: off in STANDBY, a short blip every 2 s while VALIDATING, 1 Hz blink when
 READY, 2 Hz during ENABLING / DISABLING, solid when ENABLED, fast blink while
@@ -106,6 +109,7 @@ ackdrop <n>                   test hook: drop the next n activation ACKs
 reboot                        MCU reset (back to the default profile)
 diag [on|off]                 link counters: one-shot, or a 1 Hz print
 mon <on|off|status>           machine-readable records for the PC dashboard
+flog [status|on|off|dump|erase]   flight log in flash (H533 only; see Flight log)
 ```
 
 The prompt, the echo and the way unsolicited lines are bracketed are the same
@@ -352,3 +356,88 @@ bazel test //reference_device/tools:test_apex_device_model
 `#RX` / `#TX` are from the device's point of view, the opposite of the host
 emulator's. Every record blocks the main loop for its duration (about 5 ms for
 a typical frame); ordinary activation traffic is far below what that allows.
+
+## Flight log
+
+On the **NUCLEO-H533RE** the device records what it sees on the APEX link into
+its own flash, with no PC attached: fly it, land, plug it into the PC, read it
+out. (The NUCLEO-G071RB has no room for it; `flog` there says so.)
+
+**What is recorded:** every frame in both directions, byte for byte, each with
+its own time in ms since power-up; connector Pin 3 / Pin 4 changes; UART
+receive errors. A **session** is one power-up: it opens at the first complete
+frame from the host, so powering the board from USB on the bench writes
+nothing, and neither do the device's own beacons before the host answers.
+Each later power-up adds a new session after the previous ones.
+
+**Size:** the log has flash bank 2 to itself (256 KB; the firmware runs from
+bank 1, so writing it never stalls the link). An unchanged heartbeat (host
+STATUS, device HEARTBEAT, device STATUS) is stored as a "the last 3 frames
+again" REPEAT record that costs only each copy's time stamp, one or two bytes.
+Replaying the captured bench sessions through the encoder came to 280–790
+bytes per minute of link traffic, about 50× smaller than the text log: **5½
+to 15 hours** of flight. When it fills, recording stops (the start of the log
+is kept).
+
+**Power cuts:** pulling the battery loses at most the last ~5 s (a heartbeat
+run is written out at least every 5 s, a part-filled 16-byte flash write after
+2 s). A write cut short is detected and only ends that session.
+
+### After landing
+
+Plug the board in by its ST-Link USB, then:
+
+```sh
+bazel run //reference_device/tools:apex_flight_log           # read and decode
+bazel run //reference_device/tools:apex_flight_log -- --erase   # ... and empty it once verified
+```
+
+It reads the log (`flog dump`, CRC-checked; about 50 s for a full 256 KB),
+keeps the raw dump in `logdump/device/flight/apex_flog_<stamp>.bin`, and writes
+each session as an ordinary session log,
+`logdump/device/apex_device_flight_<stamp>_s<n>.log`, with a one-line summary
+each. Replay one in the dashboard like any bench session:
+
+```sh
+bazel run //reference_device/tools:apex_device_tui -- --replay logdump/device/apex_device_flight_<stamp>_s<n>.log
+```
+
+The board has no clock, so times are uptime, shown as a date of 2000-01-01
+(00:00:00 = power-up). `--start YYYY-mm-ddTHH:MM:SS` (with `--session N` if
+there are several) anchors a session to the wall-clock time it was powered up.
+`--from FILE` decodes a saved `.bin` (or a terminal capture of `flog dump`)
+again.
+
+### REPL
+
+| Command | Does |
+| --- | --- |
+| `flog` / `flog status` | on / off / recording / waiting / full, bytes used, sessions in flash |
+| `flog off` / `flog on` | pause / resume recording until the next reset (always on after power-up) |
+| `flog dump` | the whole log as `#FLOG` hex lines (what the tool reads); blocks the REPL and the APEX link while it runs |
+| `flog erase` | empty the log |
+
+`status` also shows a `flog:` line.
+
+### Format
+
+Records are a byte stream (`App/Inc/flog_enc.h` has the authoritative table;
+`v` is an unsigned LEB128 varint, `dt` ms since the previous stamp):
+
+| Bytes | Record |
+| --- | --- |
+| `00` | padding to the end of a 16-byte flash write |
+| `01 'F' 'L' 'G' ver pins seq:u16 uptime_ms:u32` | BOOT: starts a session, 16-byte aligned |
+| `02 dt:v len:v bytes` / `03 …` | an RX / TX frame (COBS-encoded, delimiter excluded, as `#RX` / `#TX`) |
+| `04 period:u8 count:v dt:v × count` | REPEAT: `count` frames, each a copy of the frame `period` (1–8) places before it |
+| `05 dt:v pins:u8` | Pin 3 (bit 0) / Pin 4 (bit 1) changed |
+| `06 dt:v code:u8` | event: 1 UART receive error, 2 oversize frame dropped |
+| `FF` | erased flash: skip to the next 16 bytes |
+
+The encoder (`App/Src/flog_enc.c`) has no hardware dependencies: the test
+builds it for the PC and checks the decoder (`tools/flight_log.py`) against it,
+including power cuts and ECC-failed flash:
+
+```sh
+bazel test //reference_device/tools:test_flight_log
+```
