@@ -87,6 +87,17 @@ cc_binary(
     copts = ["-Ireference_device/App/Inc"],
 )
 
+# The firmware's flash ring (App/Src/flog_ring.c) on a simulated flash: wrap,
+# erase-ahead, power cuts and ECC failures, for test_flight_log.
+cc_binary(
+    name = "flog_ring_host",
+    srcs = [
+        "flog_ring_host.c",
+        "//reference_device:flog_ring_srcs",
+    ],
+    copts = ["-Ireference_device/App/Inc"],
+)
+
 # Flight log: decode the flash log the H533 reference device keeps when it
 # flies with no PC attached (App/Src/dev_flog.c), and read it off the board.
 py_library(
@@ -110,7 +121,10 @@ py_test(
     name = "test_flight_log",
     size = "small",
     srcs = ["test_flight_log.py"],
-    data = [":flog_enc_host"],
+    data = [
+        ":flog_enc_host",
+        ":flog_ring_host",
+    ],
     deps = [
         ":flight_log_lib",
         "//host_emulator/tools:apex_host_tools",

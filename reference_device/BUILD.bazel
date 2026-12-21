@@ -196,13 +196,22 @@ cc_library(
     visibility = ["//visibility:public"],
 )
 
-# The flight-log encoder on its own (no HAL), for the PC-side test harness
-# //reference_device/tools:flog_enc_host.
+# The flight-log encoder and flash ring on their own (no HAL), for the PC-side
+# test harnesses //reference_device/tools:flog_enc_host and :flog_ring_host.
 filegroup(
     name = "flog_enc_srcs",
     srcs = [
         "App/Inc/flog_enc.h",
         "App/Src/flog_enc.c",
+    ],
+    visibility = ["//reference_device/tools:__pkg__"],
+)
+
+filegroup(
+    name = "flog_ring_srcs",
+    srcs = [
+        "App/Inc/flog_ring.h",
+        "App/Src/flog_ring.c",
     ],
     visibility = ["//reference_device/tools:__pkg__"],
 )

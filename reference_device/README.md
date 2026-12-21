@@ -109,7 +109,7 @@ ackdrop <n>                   test hook: drop the next n activation ACKs
 reboot                        MCU reset (back to the default profile)
 diag [on|off]                 link counters: one-shot, or a 1 Hz print
 mon <on|off|status>           machine-readable records for the PC dashboard
-flog [status|on|off|dump|erase]   flight log in flash (H533 only; see Flight log)
+flog [status|on|off|dump|erase|fill <KB>]   flight log in flash (H533 only; see Flight log)
 ```
 
 The prompt, the echo and the way unsolicited lines are bracketed are the same
@@ -368,7 +368,8 @@ its own time in ms since power-up; connector Pin 3 / Pin 4 changes; UART
 receive errors. A **session** is one power-up: it opens at the first complete
 frame from the host, so powering the board from USB on the bench writes
 nothing, and neither do the device's own beacons before the host answers.
-Each later power-up adds a new session after the previous ones.
+Each later power-up adds a new session after the previous ones, numbered on
+from the last (the number survives the log wrapping).
 
 **Size:** the log has flash bank 2 to itself (256 KB; the firmware runs from
 bank 1, so writing it never stalls the link). An unchanged heartbeat (host
@@ -376,12 +377,21 @@ STATUS, device HEARTBEAT, device STATUS) is stored as a "the last 3 frames
 again" REPEAT record that costs only each copy's time stamp, one or two bytes.
 Replaying the captured bench sessions through the encoder came to 280–790
 bytes per minute of link traffic, about 50× smaller than the text log: **5½
-to 15 hours** of flight. When it fills, recording stops (the start of the log
-is kept).
+to 15 hours** of flight (about 12 hours of a board left idling on the bench).
+
+**When it fills, the oldest is written over**, so the log always holds the
+latest flights and a board left powered never stops recording. The bank is a
+ring of 32 × 8 KB sectors (`App/Src/flog_ring.c`): starting a sector erases
+the next one, so the oldest data goes 8 KB at a time, a sector ahead of the
+writer. The erase runs in the background (2–3 ms per sector on the bench,
+27 ms once) while new writes wait in RAM, so the link never stalls. After a wrap the
+oldest session usually starts part-way: its beginning is gone, so it cannot be
+decoded and the tool says how many bytes it skipped.
 
 **Power cuts:** pulling the battery loses at most the last ~5 s (a heartbeat
 run is written out at least every 5 s, a part-filled 16-byte flash write after
-2 s). A write cut short is detected and only ends that session.
+2 s). A write cut short is detected and only ends that session; a sector erase
+cut short leaves a sector that is never read and is erased again on its turn.
 
 ### After landing
 
@@ -392,7 +402,8 @@ bazel run //reference_device/tools:apex_flight_log           # read and decode
 bazel run //reference_device/tools:apex_flight_log -- --erase   # ... and empty it once verified
 ```
 
-It reads the log (`flog dump`, CRC-checked; about 50 s for a full 256 KB),
+It reads the log (`flog dump`, oldest first, CRC-checked; about 50 s for a
+full 256 KB),
 keeps the raw dump in `logdump/device/flight/apex_flog_<stamp>.bin`, and writes
 each session as an ordinary session log,
 `logdump/device/apex_device_flight_<stamp>_s<n>.log`, with a one-line summary
@@ -412,10 +423,11 @@ again.
 
 | Command | Does |
 | --- | --- |
-| `flog` / `flog status` | on / off / recording / waiting / full, bytes used, sessions in flash |
+| `flog` / `flog status` | on / off / recording / waiting, bytes used, sessions in flash, whether it has wrapped, sector erases and their times |
 | `flog off` / `flog on` | pause / resume recording until the next reset (always on after power-up) |
 | `flog dump` | the whole log as `#FLOG` hex lines (what the tool reads); blocks the REPL and the APEX link while it runs |
 | `flog erase` | empty the log |
+| `flog fill <KB>` | test aid: write `KB` of padding through the ring, to make it wrap in seconds (the decoder skips padding) |
 
 `status` also shows a `flog:` line.
 
@@ -434,9 +446,16 @@ Records are a byte stream (`App/Inc/flog_enc.h` has the authoritative table;
 | `06 dt:v code:u8` | event: 1 UART receive error, 2 oversize frame dropped |
 | `FF` | erased flash: skip to the next 16 bytes |
 
-The encoder (`App/Src/flog_enc.c`) has no hardware dependencies: the test
-builds it for the PC and checks the decoder (`tools/flight_log.py`) against it,
-including power cuts and ECC-failed flash:
+In flash, each 8 KB sector begins with a 16-byte header, `07 'F' 'L' 'S'
+seq:u32 ~seq:u32 session:u16 00 00`, before its share of the stream. The
+sector with the highest `seq` is where writing continues. `flog dump` sends the
+sectors in `seq` order with the headers left out, so the tool sees one stream.
+
+The encoder (`App/Src/flog_enc.c`) and the ring (`App/Src/flog_ring.c`) have
+no hardware dependencies: the test builds them for the PC and checks the
+decoder (`tools/flight_log.py`) against the encoder, and the ring against a
+simulated flash (wrapping, slow erases, power cuts mid-erase and mid-write,
+ECC-failed flash, an old-format log):
 
 ```sh
 bazel test //reference_device/tools:test_flight_log

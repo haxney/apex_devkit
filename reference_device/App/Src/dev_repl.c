@@ -349,7 +349,9 @@ static void print_help(void)
       "  diag [on|off]                 link counters: one-shot, or a 1 Hz print\r\n");
   vcp_puts("  mon <on|off|status>           machine-readable records for the PC dashboard\r\n");
   vcp_puts("  flog [status|on|off|dump|erase]   flight log in flash (H533): APEX traffic\r\n"
-      "                                recorded with no PC attached; read it out after landing\r\n");
+      "                                recorded with no PC attached; read it out after landing;\r\n"
+      "                                when full the oldest is written over. `flog fill <KB>`:\r\n"
+      "                                test aid, pushes PAD through the ring to make it wrap\r\n");
 }
 
 static void print_diag(void)

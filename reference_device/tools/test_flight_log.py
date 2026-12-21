@@ -14,7 +14,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import flight_log as fl  # noqa: E402
 import serial_link  # noqa: E402
 
-HOST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "flog_enc_host")
+HERE = os.path.dirname(os.path.abspath(__file__))
+HOST = os.path.join(HERE, "flog_enc_host")
+RING_HOST = os.path.join(HERE, "flog_ring_host")
 
 HOST_STATUS = "070101ff03050103bd15"
 DEV_HB = "0401010503b13a"
@@ -181,6 +183,160 @@ class Dump(unittest.TestCase):
             fl.parse_dump(lines[:2] + lines[3:])
         with self.assertRaisesRegex(fl.DumpError, "end"):
             fl.parse_dump(lines[:-1])
+
+
+GAP = b"\xff" * 16
+
+
+def ring(cmds, sectors=4, sector_size=512, erase_polls=3):
+    """Run flog_ring_host; returns the last dump as (stream, bad, stats, other output lines)."""
+    out = subprocess.run([RING_HOST, str(sectors), str(sector_size), str(erase_polls)],
+                         input=("\n".join(cmds) + "\n").encode(), capture_output=True, check=True)
+    stream, bad, stats, other = b"", set(), {}, []
+    for ln in out.stdout.decode().splitlines():
+        if ln.startswith("stream "):
+            stream, bad = bytes.fromhex(ln[7:]), set()
+        elif ln.startswith("bad "):
+            bad.add(int(ln[4:], 16))
+        elif ln.startswith("stats "):
+            stats = {k: int(v) for k, v in (p.split("=") for p in ln.split()[1:])}
+        else:
+            other.append(ln)
+    return stream, bad, stats, other
+
+
+def feed(data, tick_every=1):
+    """flog_ring_host commands queueing `data` (whole quad-words) as the
+    firmware does, with main-loop passes in between."""
+    cmds = []
+    for i in range(0, len(data), 16):
+        cmds.append("qw " + data[i:i + 16].hex())
+        if (i // 16) % tick_every == 0:
+            cmds.append("tick")
+    return cmds
+
+
+def flights(n, seconds=25):
+    """n power-ups' worth of encoded sessions, seq 1..n, and their frames."""
+    out = []
+    for k in range(1, n + 1):
+        cmds, frames, _ = flight(seconds + 3 * k, t0=500 + 10 * k)
+        out.append((encode([f"boot {k} 0 {500 + 10 * k}"] + cmds), frames))
+    return out
+
+
+def unfolded(seq, n=40):
+    """A session of n distinct 40-byte frames (nothing folds: ~45 bytes each)."""
+    frames = [(1000 + 50 * i, "rx", bytes((i + j) % 251 + 1 for j in range(40)).hex()) for i in range(n)]
+    return encode([f"boot {seq} 0 900"] + [f"{k} {t} {hx}" for t, k, hx in frames]), frames
+
+
+def flown(sessions, **kw):
+    """Each session written after its own power-up (one erased quad-word
+    between them, as the ring leaves), its number as the header tag; returns
+    what a flash that never fills would read back, and the commands."""
+    cmds = []
+    for k, (data, _) in enumerate(sessions, 1):
+        cmds += ["boot", f"tag {k}"] + feed(data, **kw) + ["sync"]
+    return GAP.join(d for d, _ in sessions), cmds
+
+
+class Ring(unittest.TestCase):
+    """The firmware's flash ring (flog_ring.c) on a simulated flash."""
+
+    def test_unwrapped_ring_reads_back_like_a_flat_log(self):
+        sessions = flights(3)
+        full, cmds = flown(sessions)
+        stream, bad, stats, _ = ring(cmds + ["dump"], sectors=8, sector_size=4096)
+        self.assertEqual(stream, full)
+        self.assertEqual((bad, stats["wrapped"], stats["overwritten"]), (set(), 0, 0))
+        got = fl.decode(stream)
+        self.assertEqual([s.seq for s in got], [1, 2, 3])
+        for s, (_, frames) in zip(got, sessions):
+            self.assertEqual(frames_of(s), frames)
+
+    def test_full_ring_writes_over_the_oldest(self):
+        sessions = flights(30)
+        full, cmds = flown(sessions)
+        stream, bad, stats, _ = ring(cmds + ["boot", "dump"], sectors=8)
+        self.assertEqual(stats["wrapped"], 1)
+        # Session numbers survive the wrap in the sector headers.
+        self.assertEqual(stats["max_tag"], 30)
+        self.assertGreater(len(full), 3 * stats["cap"])  # round the ring a few times
+        # What reads back is the newest part of everything written, in order,
+        # at least all but the sector kept erased ahead (and the head's room).
+        self.assertTrue(full.endswith(stream))
+        self.assertGreaterEqual(len(stream), stats["cap"] - (512 - 16))
+        self.assertLessEqual(len(stream), stats["cap"])
+        got = fl.decode(stream, bad)
+        self.assertGreater(len(got), 1)
+        self.assertEqual(got[-1].seq, 30)
+        for s in got:
+            self.assertIsNone(s.truncated)
+            self.assertEqual(frames_of(s), sessions[s.seq - 1][1])
+        # The start of the oldest session is gone, its tail is reported.
+        lost = len(full) - len(stream)
+        cut_inside = full[lost:lost + 4] != fl.BOOT_MAGIC
+        self.assertEqual(fl.leading_orphan(stream, bad) > 0, cut_inside)
+
+    def test_writes_wait_out_a_slow_erase_in_ram(self):
+        sessions = flights(6)
+        full, cmds = flown(sessions)
+        slow, _, stats, _ = ring(cmds + ["dump"], erase_polls=60)
+        fast, _, _, _ = ring(cmds + ["dump"], erase_polls=0)
+        self.assertEqual(slow, fast)
+        self.assertTrue(full.endswith(slow))
+        self.assertEqual(stats["queued"], 0)
+
+    def test_power_cut_mid_erase(self):
+        sessions = flights(10)
+        full, cmds = flown(sessions[:9])
+        # Session 10 is cut short while the sector ahead is still erasing: it
+        # crosses into a new sector (more than 512 bytes) and the erase that
+        # starts there takes longer than the rest of the session.
+        big, big_frames = unfolded(10)
+        self.assertGreater(len(big), 2 * 512)
+        cmds += ["boot"] + feed(big) + ["cut", "dump"]
+        stream, bad, stats, other = ring(cmds, erase_polls=10 ** 6)
+        self.assertTrue(any(o.startswith("cut erase") for o in other), other)
+        got = fl.decode(stream, bad)
+        self.assertEqual(got[-2].seq, 9)
+        self.assertEqual(frames_of(got[-2]), sessions[8][1])
+        f10 = frames_of(got[-1])
+        self.assertGreater(len(f10), 5)
+        self.assertEqual(f10, big_frames[:len(f10)])
+        # After the cut the ring goes on: the junk sector is erased on its
+        # turn and never read back.
+        more = flights(11)[10]
+        stream2, bad2, _, _ = ring(cmds + ["boot"] + feed(more[0]) + ["sync", "dump"], erase_polls=10 ** 6)
+        self.assertEqual(stream2.count(b"\x5a\x5b"), 0)
+        got2 = fl.decode(stream2, bad2)
+        self.assertEqual(got2[-1].seq, 11)
+        self.assertEqual(frames_of(got2[-1]), more[1])
+
+    def test_power_cut_mid_write(self):
+        sessions = flights(2)
+        cmds = ["boot"] + feed(sessions[0][0]) + ["sync", "cut"] + feed(sessions[1][0]) + ["sync", "dump"]
+        stream, bad, _, other = ring(cmds, sectors=8, sector_size=4096)
+        self.assertTrue(any(o.startswith("cut program") for o in other), other)
+        self.assertEqual(len(bad), 1)
+        got = fl.decode(stream, bad)
+        self.assertEqual(frames_of(got[0]), sessions[0][1])
+        self.assertEqual(frames_of(got[-1]), sessions[1][1])
+
+    def test_old_flat_log_is_left_alone_until_written(self):
+        junk = [f"junk {k}" for k in range(4)]
+        stream, _, stats, _ = ring(junk + ["boot", "tick", "dump"])
+        self.assertEqual((stream, stats["erases"]), (b"", 0))
+        data, frames = flights(1)[0]
+        stream, _, stats, _ = ring(junk + ["boot"] + feed(data) + ["sync", "dump"])
+        self.assertEqual(stream, data)
+        self.assertGreaterEqual(stats["erases"], 2)  # the sector written, the one ahead
+
+    def test_erase_all(self):
+        data, _ = flights(1)[0]
+        stream, _, stats, _ = ring(["boot"] + feed(data) + ["sync", "eraseall", "dump"])
+        self.assertEqual((stream, stats["wrapped"]), (b"", 0))
 
 
 class SessionLog(unittest.TestCase):

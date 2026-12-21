@@ -13,6 +13,12 @@ otherwise they are laid on 2000-01-01 00:00:00 local, which reads as uptime.
 
 Every frame keeps its own time to the millisecond, folded copies included: a
 REPEAT record leaves out a copy's bytes, not its stamp.
+
+The board keeps the log as a ring (App/Src/flog_ring.c) and dumps it oldest
+first as one stream. Once the ring has wrapped, the stream can start inside a
+session whose beginning was written over: those bytes cannot be decoded (the
+session's start time and its earlier frames, which REPEAT records copy, are
+gone) and are counted by leading_orphan(), not turned into a session.
 """
 
 from __future__ import annotations
@@ -23,7 +29,7 @@ from dataclasses import dataclass, field
 from typing import Iterable, List, Optional, Set, Tuple
 
 QW = 16
-CAPACITY = 0x40000
+CAPACITY = 31 * (8192 - QW)   # flog_ring_capacity(): 32 sectors, one kept erased
 
 REC_PAD, REC_BOOT, REC_RX, REC_TX, REC_REPEAT, REC_PINS, REC_EVENT = range(7)
 REC_ERASED = 0xFF
@@ -160,6 +166,15 @@ def _written_end(data: bytes, start: int, end: int, bad: Set[int]) -> int:
         if start <= b < off:
             return b
     return off
+
+
+def leading_orphan(data: bytes, bad: Optional[Set[int]] = None) -> int:
+    """Bytes ahead of the first session that hold data: the rest of a session
+    whose start the ring wrote over (0 if the stream starts at a session)."""
+    bad = bad or set()
+    starts = _session_starts(data, bad)
+    head = data[:starts[0]] if starts else data
+    return len(head) if any(b not in (REC_PAD, REC_ERASED) for b in head) else 0
 
 
 def decode(data: bytes, bad: Optional[Set[int]] = None) -> List[Session]:

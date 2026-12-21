@@ -144,8 +144,12 @@ def main(argv=None) -> int:
         return 1
 
     sessions = fl.decode(data, bad)
-    print(f"{len(data)} of {fl.CAPACITY} bytes used ({len(data) * 100 // fl.CAPACITY}%), "
+    print(f"{len(data)} of {fl.CAPACITY} bytes used ({min(100, len(data) * 100 // fl.CAPACITY)}%), "
           f"{len(sessions)} session(s)" + (f", {len(bad)} quad-word(s) failed ECC" if bad else ""))
+    orphan = fl.leading_orphan(data, bad)
+    if orphan:
+        print(f"  the log has wrapped: the first {orphan} bytes are the end of an older session "
+              f"whose start was written over (not decoded)")
     if args.session is not None:
         sessions = [s for s in sessions if s.seq == args.session]
         if not sessions:
