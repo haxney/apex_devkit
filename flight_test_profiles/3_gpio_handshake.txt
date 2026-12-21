@@ -1,0 +1,13 @@
+# Flight test 3/5 - GPIO HANDSHAKE: the default profile, with arm/disarm delays.
+# THR: host starts it at throttle > 5 %, the payload ACKs, the host raises Pin 3.
+# FLY: host starts it once it is flying, then raises Pin 4.
+# Each pin must hold high for 100 ms. A 0.5 s ENABLING and a 0.3 s DISABLING
+# step show on the OSD. Needs Pin 3 and Pin 4 wired.
+pre clear
+set act 3
+set exec 1000
+set enable 500
+set disable 300
+pre add label=SLF src=timer ms=500 start=auto
+pre add label=THR src=gpio pin=3 level=hi ms=100 start=host cond=throttle param=5 auto=1
+pre add label=FLY src=gpio pin=4 level=hi ms=100 start=host cond=flying param=0 auto=1

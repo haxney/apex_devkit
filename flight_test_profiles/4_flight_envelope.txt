@@ -1,0 +1,15 @@
+# Flight test 4/5 - FLIGHT ENVELOPE: GPS, time in the air and altitude gates.
+# On top of profile 3: GPS fix is required, FLY needs 10 s of continuous flight
+# (flying_timer, param in seconds), and ALT needs the aircraft above 20 m AGL
+# (well under the range's 400 ft / 122 m ceiling). Only 2 activations.
+# Needs Pin 3 and Pin 4 wired, plus a GPS lock.
+pre clear
+set act 2
+set exec 1000
+set enable 1000
+set disable 500
+pre add label=SLF src=timer ms=500 start=auto
+pre add label=GPS src=timer ms=500 start=host cond=gps_fix param=0 auto=1
+pre add label=THR src=gpio pin=3 level=hi ms=100 start=host cond=throttle param=5 auto=1
+pre add label=FLY src=gpio pin=4 level=hi ms=100 start=host cond=flying_timer param=10 auto=1
+pre add label=ALT src=timer ms=1000 start=host cond=alt_above param=20 auto=1

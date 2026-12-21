@@ -1,0 +1,19 @@
+# Flight test 5/5 - STAGED, FULL: two host-triggered stages plus altitude and
+# operator gates, single-shot.
+# STG1: host starts it at throttle > 10 %, payload ACKs, host raises Pin 3, and
+#       Pin 3 must hold high for 2 s.
+# STG2: host starts it at throttle > 80 %; passes after a 6 s timer.
+# ALT:  above 15 m AGL.
+# OPR:  operator confirmation. The host never starts it by itself: type
+#       `pass 3` at the device REPL.
+# One activation, 0.75 s ENABLING, short execute, 0.5 s DISABLING.
+# Needs Pin 3 wired.
+pre clear
+set act 1
+set exec 250
+set enable 750
+set disable 500
+pre add label=STG1 src=gpio pin=3 level=hi ms=2000 start=host cond=throttle param=10 auto=1
+pre add label=STG2 src=timer ms=6000 start=host cond=throttle param=80 auto=1
+pre add label=ALT src=timer ms=1000 start=host cond=alt_above param=15 auto=1
+pre add label=OPR src=manual start=host cond=custom auto=0

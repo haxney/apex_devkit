@@ -1,0 +1,11 @@
+# Flight test 2/5 - UART ONLY: self-test plus a throttle-started timer.
+# No GPIO wiring needed. SLF passes 0.5 s after connect on its own; the host
+# auto-starts THR once throttle > 5 % and it passes 1 s later.
+# Tests the host's throttle condition and auto START_PRECONDITION in flight.
+pre clear
+set act 3
+set exec 1000
+set enable 0
+set disable 0
+pre add label=SLF src=timer ms=500 start=auto
+pre add label=THR src=timer ms=1000 start=host cond=throttle param=5 auto=1

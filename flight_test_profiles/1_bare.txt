@@ -1,0 +1,9 @@
+# Flight test 1/5 - BARE: no preconditions.
+# READY as soon as the host connects. Proves the link, OSD and the
+# arm -> fire -> disarm path in the air with nothing else in the way.
+# Unlimited activations so you can cycle arm/fire as many times as you like.
+pre clear
+set act inf
+set exec 1000
+set enable 0
+set disable 0
