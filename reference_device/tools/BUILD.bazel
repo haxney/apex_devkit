@@ -163,6 +163,28 @@ py_test(
     deps = [":apex_bringup_lib"],
 )
 
+# Load profile files (default: flight_test_profiles/*.txt) into the device's
+# flash slots in one run.
+py_binary(
+    name = "apex_load_profiles",
+    srcs = ["apex_load_profiles.py"],
+    main = "apex_load_profiles.py",
+    deps = [
+        ":apex_bringup_lib",
+        ":apex_device_tools",
+    ],
+)
+
+py_test(
+    name = "test_apex_load_profiles",
+    size = "small",
+    srcs = [
+        "apex_load_profiles.py",
+        "test_apex_load_profiles.py",
+    ],
+    deps = [":apex_device_tools"],
+)
+
 # Flight log: decode the flash log the H533 reference device keeps when it
 # flies with no PC attached (App/Src/dev_flog.c), and read it off the board.
 py_library(
