@@ -117,5 +117,33 @@ class Load(Files):
         self.assertEqual(lp.refusal("x\n?? bad value\n"), "bad value")
 
 
+LISTING = """prof list
+profile store: 3 of 8 slots used; at power-up: slot 2
+   1  bare             0 pre  act=inf  exec=1000 enable=0 disable=0
+ * 2  uart_timers      2 pre  act=3    exec=1000 enable=0 disable=0
+   3  -
+   4  (does not decode)
+   5  -
+   6  -
+   7  -
+   8  -
+apex> """
+
+
+class Occupied(Files):
+    def test_reads_names_and_the_power_up_marker(self):
+        self.assertEqual(lp.occupied(LISTING), {1: "bare", 2: "uart_timers", 4: "(does not decode)"})
+
+    def test_empty_store(self):
+        empty = "\n".join(f"   {n}  -" for n in range(1, 9))
+        self.assertEqual(lp.occupied(empty), {})
+
+    def test_clashes_only_for_target_slots(self):
+        steps = lp.plan([self.write("1_a.txt"), self.write("2_b.txt")], first_slot=2)
+        self.assertEqual(lp.clashes(steps, lp.occupied(LISTING)), [(2, "uart_timers", "a")])
+        steps = lp.plan([self.write("1_a.txt")], first_slot=5)
+        self.assertEqual(lp.clashes(steps, lp.occupied(LISTING)), [])
+
+
 if __name__ == "__main__":
     unittest.main()
