@@ -4,15 +4,24 @@ Plug the NUCLEO-H533RE into the PC (ST-Link USB), then:
 
     bazel run //reference_device/tools:apex_flight_log            # dump + decode
     bazel run //reference_device/tools:apex_flight_log -- --erase  # ... then empty it
-    bazel run //reference_device/tools:apex_flight_log -- --from logdump/device/flight/apex_flog_X.bin
+    bazel run //reference_device/tools:apex_flight_log -- --from logdump/device/<board>/flight/apex_flog_X.bin
 
-Each session (one per power-up that heard the host) becomes an ordinary
-session log, so the dashboard replays a flight like a bench session:
+Each board's logs go in a folder of their own, named after the board's ST-Link
+USB serial (the ID printed at the start of the run), so dumps from different
+payloads never mix: logdump/device/<board>/. --board NAME picks another folder
+name, such as payload5.
 
-    bazel run //reference_device/tools:apex_device_tui -- --replay logdump/device/apex_device_flight_X_s3.log
+Each session (one per power-up that heard the host) is written as readable
+text, one decoded APEX frame a line (as apex_log_text prints it):
+logdump/device/<board>/apex_device_flight_<stamp>_s<n>.txt. The raw dump is
+kept in logdump/device/<board>/flight/apex_flog_<stamp>.bin; --from decodes it
+again, into that board's folder.
 
-The raw dump is kept beside them (logdump/device/flight/apex_flog_<stamp>.bin),
-to decode again later with --from.
+--replay-log also writes each session as a dashboard session log (.log), for
+
+    bazel run //reference_device/tools:apex_device_tui -- --replay logdump/device/<board>/apex_device_flight_X_s3.log
+
+It is made from the raw dump, so it can be made later with --from ... --replay-log.
 
 Exit status: 0 ok, 1 dump failed or failed its checks, 2 usage / no board.
 """
@@ -21,15 +30,53 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import sys
 import time
+from typing import Optional
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import apex_log_text  # noqa: E402
 import flight_log as fl  # noqa: E402
 import serial_link  # noqa: E402  (//host_emulator/tools)
 
 IDLE_TIMEOUT_S = 5.0
+DEFAULT_OUT = os.path.join("logdump", "device")
+UNKNOWN_BOARD = "unknown_board"
+
+
+def board_id(port: str) -> Optional[str]:
+    """The ST-Link USB serial behind a serial port: one per board."""
+    if serial_link.list_ports is None:
+        return None
+    real = os.path.realpath(port)
+    for p in serial_link.list_ports.comports():
+        if (p.device == port or os.path.realpath(p.device) == real) and p.serial_number:
+            return p.serial_number
+    return None
+
+
+def folder_name(name: str) -> str:
+    """A board ID or --board name as a single, safe folder name."""
+    return re.sub(r"[^A-Za-z0-9_.\-]", "_", name.strip()).strip(".") or UNKNOWN_BOARD
+
+
+def board_dir(out_dir: Optional[str], board: Optional[str], src: Optional[str] = None) -> str:
+    """Where this run's session logs go.
+
+    From a board: <out_dir>/<board>. From a saved dump (src): --board or an
+    explicit --out-dir as above; otherwise the board folder the dump sits in
+    (<board>/flight/apex_flog_X.bin), else the default folder."""
+    base = out_dir or os.path.join(os.environ.get("BUILD_WORKING_DIRECTORY", ""), DEFAULT_OUT)
+    if src is None or board:
+        return os.path.join(base, folder_name(board or UNKNOWN_BOARD))
+    if out_dir:
+        return out_dir
+    parent = os.path.dirname(os.path.abspath(src))
+    if os.path.basename(parent) == "flight":
+        return os.path.dirname(parent)
+    return base
 
 
 def read_until(ser, done, idle=IDLE_TIMEOUT_S, progress=None):
@@ -61,6 +108,7 @@ def dump_from_board(args) -> list:
         sys.stderr.write("pyserial is not installed: pip install -r host_emulator/tools/requirements.txt\n")
         sys.exit(2)
     port = serial_link.pick_port(args.port, "device")
+    args.port_used = port
     print(f"reading the flight log from {port} ...")
     with serial_link.serial.Serial(port, args.baud, timeout=0.1, write_timeout=1.0) as ser:
         ser.reset_input_buffer()
@@ -110,17 +158,23 @@ def main(argv=None) -> int:
     ap.add_argument("--baud", type=int, default=115200)
     ap.add_argument("--from", dest="src", metavar="FILE",
                     help="decode a saved dump (.bin, or a transcript with #FLOG lines) instead of a board")
-    ap.add_argument("--out-dir", default=os.path.join("logdump", "device"),
-                    help="where the session logs go (default: %(default)s; the raw dump goes in <dir>/flight)")
+    ap.add_argument("--out-dir",
+                    help=f"parent of the per-board folders (default: {DEFAULT_OUT}); with --from and no "
+                         "--board, the session logs go straight here")
+    ap.add_argument("--board", metavar="NAME",
+                    help="folder name for this board (default: its ST-Link USB serial)")
     ap.add_argument("--session", type=int, metavar="SEQ", help="write only this session")
     ap.add_argument("--start", metavar="YYYY-mm-ddTHH:MM:SS",
                     help="wall time the board powered up, to anchor that session's times "
                          "(needs a single session, or --session)")
     ap.add_argument("--erase", action="store_true", help="after a verified dump, empty the board's log")
+    ap.add_argument("--replay-log", action="store_true",
+                    help="also write each session as a dashboard session log (.log) for apex_device_tui --replay")
     args = ap.parse_args(argv)
     serial_link.resolve_relative_paths(args, ("src", "out_dir"))
 
     stamp = time.strftime("%Y%m%d-%H%M%S")
+    out_dir = args.out_dir
     try:
         if args.src:
             if args.erase:
@@ -130,10 +184,14 @@ def main(argv=None) -> int:
                 data, bad = fl.parse_dump(raw.decode("ascii", "replace").splitlines())
             else:
                 data, bad = raw, set()
+            out_dir = board_dir(args.out_dir, args.board, args.src)
         else:
             rows = dump_from_board(args)
             data, bad = fl.parse_dump(rows)
-            flight_dir = os.path.join(args.out_dir, "flight")
+            serial = board_id(args.port_used)
+            print(f"board: ST-Link {serial or '(serial unknown)'}")
+            out_dir = board_dir(args.out_dir, args.board or serial)
+            flight_dir = os.path.join(out_dir, "flight")
             os.makedirs(flight_dir, exist_ok=True)
             bin_path = os.path.join(flight_dir, f"apex_flog_{stamp}.bin")
             with open(bin_path, "wb") as fh:
@@ -160,12 +218,17 @@ def main(argv=None) -> int:
         if len(sessions) != 1:
             ap.error("--start anchors one session: add --session SEQ")
         start = time.mktime(time.strptime(args.start, "%Y-%m-%dT%H:%M:%S"))
-    os.makedirs(args.out_dir, exist_ok=True)
+    os.makedirs(out_dir, exist_ok=True)
     for s in sessions:
-        path = os.path.join(args.out_dir, f"apex_device_flight_{stamp}_s{s.seq}.log")
-        with open(path, "w", encoding="utf-8") as fh:
-            fh.write("\n".join(fl.session_log_lines(s, start)) + "\n")
-        print(f"  {s.summary()}\n    -> {path}")
+        base = os.path.join(out_dir, f"apex_device_flight_{stamp}_s{s.seq}")
+        lines = fl.session_log_lines(s, start)
+        with open(base + ".txt", "w", encoding="utf-8") as fh:
+            fh.write("\n".join(apex_log_text.convert(lines)) + "\n")
+        print(f"  {s.summary()}\n    -> {base}.txt")
+        if args.replay_log:
+            with open(base + ".log", "w", encoding="utf-8") as fh:
+                fh.write("\n".join(lines) + "\n")
+            print(f"    -> {base}.log")
     return 0
 
 

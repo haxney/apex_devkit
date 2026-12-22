@@ -527,20 +527,44 @@ bazel run //reference_device/tools:apex_flight_log -- --erase   # ... and empty 
 
 It reads the log (`flog dump`, oldest first, CRC-checked; about 50 s for a
 full 256 KB),
-keeps the raw dump in `logdump/device/flight/apex_flog_<stamp>.bin`, and writes
-each session as an ordinary session log,
-`logdump/device/apex_device_flight_<stamp>_s<n>.log`, with a one-line summary
-each. Replay one in the dashboard like any bench session:
+keeps the raw dump in `logdump/device/<board>/flight/apex_flog_<stamp>.bin`, and
+writes each session as readable text,
+`logdump/device/<board>/apex_device_flight_<stamp>_s<n>.txt`, one decoded APEX
+frame a line, with a one-line summary each:
+
+```
+00:00:00.303  dev>host  ACT  CAPABILITY uuid=5e70114a.. npre=3 trig=[HOST_COMMAND,HARDWARE_INPUT] ...
+00:00:00.317  dev>host  ACT  STATUS state=VALIDATING rem=3 trig=- fault=0 p0=Running p1=NotStarted p2=NotStarted
+00:00:00.317  host>dev  CFG  HOST_STATE flight=STANDBY warn=0
+00:14:05.813  --        flight log: event rx_error
+```
+
+`host>dev` is a frame the payload received, `dev>host` one it sent; `--` lines
+come from the log itself. `<board>` is the board's ST-Link USB serial (printed
+at the start of the run), so each payload's logs stay in a folder of their own;
+`--board NAME` names the folder yourself, e.g. `--board payload5`.
+
+`--replay-log` also writes each session as a dashboard session log (`.log`),
+which replays like any bench session:
 
 ```sh
-bazel run //reference_device/tools:apex_device_tui -- --replay logdump/device/apex_device_flight_<stamp>_s<n>.log
+bazel run //reference_device/tools:apex_device_tui -- --replay logdump/device/<board>/apex_device_flight_<stamp>_s<n>.log
+```
+
+`apex_log_text` turns any device session log (these, or the dashboard's own)
+into the same text; `--changes` keeps only the frames that differ from the last
+of their kind:
+
+```sh
+bazel run //reference_device/tools:apex_log_text -- --changes logdump/device/apex_device_<stamp>.log
 ```
 
 The board has no clock, so times are uptime, shown as a date of 2000-01-01
 (00:00:00 = power-up). `--start YYYY-mm-ddTHH:MM:SS` (with `--session N` if
 there are several) anchors a session to the wall-clock time it was powered up.
 `--from FILE` decodes a saved `.bin` (or a terminal capture of `flog dump`)
-again.
+again, into the board folder the `.bin` sits in; add `--replay-log` to make the
+`.log` files from it later.
 
 ### REPL
 
