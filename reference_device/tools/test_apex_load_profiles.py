@@ -14,16 +14,20 @@ GOOD = "# test\npre clear\nset act inf\npre add label=SLF src=timer ms=100 start
 
 
 class FakeBoard:
-    """Answers like the REPL; `refuse` maps a command prefix to a ?? reply."""
+    """Answers like the REPL; `refuse` maps a command prefix to a ?? reply,
+    given `times` times (None: always)."""
 
-    def __init__(self, refuse=None):
+    def __init__(self, refuse=None, times=None):
         self.sent = []
         self.refuse = refuse or {}
+        self.times = times
 
     def cmd(self, line, until=None, timeout=1.5):
         self.sent.append(line)
         for prefix, why in self.refuse.items():
-            if line.startswith(prefix):
+            if line.startswith(prefix) and (self.times is None or self.times > 0):
+                if self.times is not None:
+                    self.times -= 1
                 return f"{line}\n?? {why}\napex> "
         if line == "apply":
             return "apply\napplied: 1 precondition(s); re-enumerating\napex> "
@@ -111,6 +115,21 @@ class Load(Files):
         with self.assertRaisesRegex(lp.Refused, "prof save 1 bare.*not while ENABLED"):
             lp.load(board, steps, boot=None)
         self.assertEqual(board.sent[-1], "prof save 1 bare")
+
+    def test_a_garbled_line_restages_the_slot_once(self):
+        steps = lp.plan([self.write("1_bare.txt")])
+        board = FakeBoard(refuse={"pre add": "unknown command 'src=timer' (try help)"}, times=1)
+        lp.load(board, steps, boot=None)
+        cmds = ["pre clear", "set act inf", "pre add label=SLF src=timer ms=100 start=auto"]
+        self.assertEqual(board.sent, cmds + cmds + ["apply", "prof save 1 bare", "prof list"])
+
+    def test_a_refusal_that_repeats_stops_the_run(self):
+        steps = lp.plan([self.write("1_bare.txt")])
+        board = FakeBoard(refuse={"pre add": "bad value"})
+        with self.assertRaisesRegex(lp.Refused, "bad value"):
+            lp.load(board, steps, boot=None)
+        self.assertEqual(board.sent.count("pre clear"), lp.STAGE_TRIES)
+        self.assertNotIn("prof save 1 bare", board.sent)
 
     def test_refusal_parsing(self):
         self.assertIsNone(lp.refusal("apply\napplied: 2\napex> "))

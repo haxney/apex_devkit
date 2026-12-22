@@ -122,6 +122,9 @@ class Refused(Exception):
     pass
 
 
+STAGE_TRIES = 2  # a line the serial link garbled is staged again from `pre clear`
+
+
 def load(dev, steps, boot: Optional[int]) -> None:
     def send(line: str, until: Optional[str] = None, timeout: float = 1.5) -> str:
         reply = dev.cmd(line, until=until, timeout=timeout)
@@ -132,9 +135,18 @@ def load(dev, steps, boot: Optional[int]) -> None:
 
     for slot, name, path, cmds in steps:
         print(f"slot {slot}: {os.path.basename(path)} as {name!r} ({len(cmds)} commands)", flush=True)
-        for c in cmds:
-            send(c)
-        send("apply", until=r"applied:.*\n|\?\?.*\n", timeout=3.0)
+        for attempt in range(1, STAGE_TRIES + 1):
+            try:
+                for c in cmds:
+                    send(c)
+                send("apply", until=r"applied:.*\n|\?\?.*\n", timeout=3.0)
+                break
+            except Refused as e:
+                # The files were checked before the run, so a refusal here is
+                # most likely a line that arrived garbled: stage it all again.
+                if attempt == STAGE_TRIES:
+                    raise
+                print(f"  the board refused {e}; staging slot {slot} again", flush=True)
         send(f"prof save {slot} {name}", until=r"(^|\n)saved\n|\?\?.*\n", timeout=3.0)
     if boot is not None:
         send(f"prof boot {boot}", timeout=3.0)
