@@ -566,6 +566,31 @@ there are several) anchors a session to the wall-clock time it was powered up.
 again, into the board folder the `.bin` sits in; add `--replay-log` to make the
 `.log` files from it later.
 
+### Offline field kit
+
+To switch profiles and read logs where there is no network (and no time to
+build), make a kit beforehand, while online:
+
+```sh
+reference_device/tools/make_offline_kit.sh            # -> ~/apex_flight_kit (about 100 MB)
+```
+
+It builds `apex_device_tui` and `apex_flight_log`, copies them out of Bazel
+with their own Python 3.13 and pyserial, adds `flight_test_profiles/`, checks
+that both start in a bare environment, and records the commit in `VERSION`.
+Running it again replaces the kit but keeps its `logdump/`. In the field:
+
+```sh
+cd ~/apex_flight_kit
+./apex_device_tui --profile flight_test_profiles/3_gpio_handshake.txt
+./apex_flight_log                     # logs go in ./logdump/device/<board>
+```
+
+No Bazel, compiler or network is needed. The launchers start from
+`/usr/bin/python3` (Xcode command-line tools), and the bundled Python is built
+for this machine's OS and CPU, so make the kit on the Mac that goes to the
+field. Remake it whenever the tools change.
+
 ### REPL
 
 | Command | Does |
